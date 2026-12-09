@@ -1,6 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prepareBatch, runPrepared } from './battle.mjs';
+import { findLive, launchLive, liveInput, liveJobs, streamLive } from './live.mjs';
 import { RUNS } from './paths.mjs';
 import { AVATAR_LIMIT, InputError, createTank, listTanks, publicTank, readTank, renameTank, setAvatar } from './tanks.mjs';
 
@@ -35,15 +36,17 @@ async function readJson(request) {
 }
 
 function readyMatch(report) {
-  const { id, startedAt, count, bots, summary, seed } = report;
+  const { id, startedAt, count, bots, summary, seed, mode } = report;
   return {
-    id, startedAt, count, seed, bots: bots.map(({ id, name }) => ({ id, name })), status: 'complete', done: count,
+    id, startedAt, count, seed, mode, bots: bots.map(({ id, name }) => ({ id, name })), status: 'complete', done: count,
     wins: summary.wins, draws: summary.draws, report: '/runs/' + id + '/report.json', replay: '/?run=' + id,
   };
 }
 
 async function match(id) {
   if (active.has(id)) return active.get(id);
+  const live = findLive(id);
+  if (live) return live.job;
   if (failures.has(id)) return failures.get(id);
   if (!batchPattern.test(id)) throw new InputError('找不到比赛 ' + id, 404);
   try { return readyMatch(JSON.parse(await readFile(join(RUNS, id, 'report.json'), 'utf8'))); }
@@ -53,9 +56,14 @@ async function match(id) {
 async function matches() {
   const directories = await readdir(RUNS, { withFileTypes: true });
   const recent = directories.filter(entry => entry.isDirectory() && batchPattern.test(entry.name)).map(entry => entry.name)
-    .filter(id => !active.has(id)).sort().reverse().slice(0, 30);
+    .filter(id => !active.has(id) && !findLive(id)).sort().reverse().slice(0, 30);
   const completed = await Promise.all(recent.map(match));
-  return [...active.values(), ...failures.values(), ...completed].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  return [...active.values(), ...liveJobs(), ...failures.values(), ...completed].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+function failJob(job) {
+  failures.set(job.id, job);
+  if (failures.size > 30) failures.delete(failures.keys().next().value);
 }
 
 async function launch(body) {
@@ -65,8 +73,7 @@ async function launch(body) {
   const job = { id, startedAt, count, seed, done: 0, status: 'running', bots: roster.map(({ id, name }) => ({ id, name })) };
   active.set(id, job);
   void runPrepared(prepared, done => { job.done = done; }).catch(error => {
-    failures.set(id, { ...job, status: 'failed', error: error.message });
-    if (failures.size > 30) failures.delete(failures.keys().next().value);
+    failJob({ ...job, status: 'failed', error: error.message });
   }).finally(() => active.delete(id));
   return job;
 }
@@ -93,6 +100,19 @@ export async function api(request, response, parts) {
       if (!id && method === 'GET') return send(response, 200, await matches());
       if (!id && method === 'POST') return send(response, 202, await launch(await readJson(request)));
       if (id && method === 'GET') return send(response, 200, await match(id));
+    }
+    if (resource === 'live') {
+      if (!id && method === 'POST') return send(response, 202, await launchLive(await readJson(request), failJob));
+      if (id && !action && method === 'GET') {
+        const job = await match(id);
+        if (job.mode === 'human') return send(response, 200, job);
+      }
+      const room = findLive(id);
+      if (room && action === 'events' && method === 'GET') return streamLive(room, response);
+      if (room && action === 'input' && method === 'POST') {
+        liveInput(room, await readJson(request));
+        return send(response, 200, { started: room.started });
+      }
     }
     throw new InputError('接口不存在', 404);
   } catch (error) {

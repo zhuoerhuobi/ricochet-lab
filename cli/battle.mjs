@@ -34,12 +34,45 @@ export async function runBatch(options = {}) {
   return runPrepared(await prepareBatch(options));
 }
 
-export async function runPrepared({ id, startedAt, rounds, seed, jobs, roster }, progress = () => {}) {
+export function makeReport({ id, startedAt, seed, jobs, mode }, bots, results, elapsedMs) {
+  const wins = bots.map(() => 0);
+  const totals = bots.map(() => ({ shots: 0, bounces: 0, selfHits: 0, kills: 0, distance: 0 }));
+  const reasons = { direct: 0, ricochet: 0, self: 0, mutual: 0, timeout: 0 };
+  let ticks = 0;
+  for (const round of results) {
+    if (round.winner !== null) wins[round.winner]++;
+    reasons[round.reason]++; ticks += round.ticks;
+    round.stats.forEach((stat, side) => {
+      for (const key of Object.keys(totals[side])) totals[side][key] += stat[key];
+    });
+  }
+  const count = results.length;
+  return {
+    id, engine: ENGINE, startedAt, seed, hz: HZ, count, jobs, mode, bots,
+    summary: { wins, draws: count - wins.reduce((sum, n) => sum + n, 0), reasons, totals, ticks, elapsedMs,
+      ticksPerSecond: Math.round(ticks * 1000 / elapsedMs) },
+    rounds: results,
+  };
+}
+
+export async function publishReport(directory, report) {
+  const { id } = report, pointer = join(RUNS, '.latest-' + id);
+  try {
+    await writeFile(join(directory, 'report.json'), JSON.stringify(report, null, 2));
+    await rename(directory, join(RUNS, id));
+    await writeFile(pointer, JSON.stringify({ id }));
+    await rename(pointer, join(RUNS, 'latest.json'));
+  } finally {
+    await rm(pointer, { force: true });
+  }
+}
+
+export async function runPrepared(prepared, progress = () => {}) {
+  const { id, rounds, seed, jobs, roster } = prepared;
   const bots = roster.map(({ script, ...metadata }) => metadata);
   await mkdir(RUNS, { recursive: true });
   const directory = await mkdtemp(join(RUNS, '.building-'));
   const workers = [], timers = [];
-  const pointer = join(RUNS, '.latest-' + id);
   try {
     await mkdir(join(directory, 'replays'));
     const results = new Array(rounds);
@@ -71,25 +104,9 @@ export async function runPrepared({ id, startedAt, rounds, seed, jobs, roster },
     }));
     await Promise.all(tasks);
     const elapsedMs = Math.max(1, Math.round(performance.now() - start));
-    const wins = bots.map(() => 0), totals = bots.map(() => ({ shots: 0, bounces: 0, selfHits: 0, kills: 0, distance: 0 }));
-    const reasons = { direct: 0, ricochet: 0, self: 0, mutual: 0, timeout: 0 };
-    let ticks = 0;
-    for (const round of results) {
-      if (round.winner !== null) wins[round.winner]++;
-      reasons[round.reason]++; ticks += round.ticks;
-      round.stats.forEach((stat, side) => {
-        for (const key of Object.keys(totals[side])) totals[side][key] += stat[key];
-      });
-    }
-    const report = {
-      id, engine: ENGINE, startedAt, seed, hz: HZ, count: rounds, jobs, bots,
-      summary: { wins, draws: rounds - wins.reduce((sum, count) => sum + count, 0), reasons, totals, ticks, elapsedMs, ticksPerSecond: Math.round(ticks * 1000 / elapsedMs) },
-      rounds: results,
-    };
-    await writeFile(join(directory, 'report.json'), JSON.stringify(report, null, 2));
-    await rename(directory, join(RUNS, id));
-    await writeFile(pointer, JSON.stringify({ id }));
-    await rename(pointer, join(RUNS, 'latest.json'));
+    const report = makeReport(prepared, bots, results, elapsedMs);
+    const { wins } = report.summary;
+    await publishReport(directory, report);
     console.log(bots.map((bot, index) => bot.name + ' ' + wins[index] + ' 胜').join(' · ') + ' · 平局 ' + report.summary.draws);
     console.log((elapsedMs / 1000).toFixed(2) + ' 秒 · ' + report.summary.ticksPerSecond + ' 模拟帧/秒');
     console.log('战报 ' + join(RUNS, id, 'report.json'));
@@ -98,7 +115,6 @@ export async function runPrepared({ id, startedAt, rounds, seed, jobs, roster },
     for (const timer of timers) clearTimeout(timer);
     await Promise.allSettled(workers.map(worker => worker.terminate()));
     await rm(directory, { recursive: true, force: true });
-    await rm(pointer, { force: true });
   }
 }
 

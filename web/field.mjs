@@ -309,24 +309,14 @@ function effects(ctx, replay, tick, art) {
       circle(ctx, e.x, e.y, 4 - age * 0.6, '#fff8c884');
       continue;
     }
-    if (e.type === 'hit') {
-      const bit = 1 << e.target;
-      if (!(impacted & bit)) {
-        if (replay.game.engine === ENGINE) burstChassis(ctx, e, age, art);
-        else elimination(ctx, e, age, art);
-      }
-      impacted |= bit;
-      continue;
+    if (e.type !== 'hit') continue;
+    const bit = 1 << e.target;
+    if (!(impacted & bit)) {
+      if (!art.impacts.has(e)) art.impacts.set(e, prepareImpact(e));
+      if (replay.game.engine === ENGINE) burstChassis(ctx, e, age, art);
+      else elimination(ctx, e, age, art);
     }
-    if (age > 10) continue;
-    const ratio = (age + 1) / 11;
-    ctx.save(); ctx.globalAlpha = 1 - ratio * 0.88;
-    for (let n = 0; n < 5; n++) {
-      const a = n * 2.39996 + e.x * 0.13, radius = 6 * (0.35 + ratio * 2) * (0.7 + (n % 3) * 0.17);
-      const dx = Math.cos(a), dy = Math.sin(a);
-      line(ctx, e.x + dx * radius, e.y + dy * radius, e.x + dx * (radius + 3), e.y + dy * (radius + 3), '#ffdf9c', 1.1);
-    }
-    ctx.restore();
+    impacted |= bit;
   }
 }
 

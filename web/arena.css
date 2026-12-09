@@ -64,6 +64,9 @@
 .selected-tanks { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 0 12px; }
 .selected-tanks span { background: #29382e; padding: 2px 7px; border-radius: 4px; font-size: 12px; overflow-wrap: anywhere; }
 .match-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.match-driver { display: block; margin-bottom: 10px; }
+.match-driver select { display: block; margin-top: 4px; width: 100%; max-width: none; min-height: 31px; }
+.match-inputs:has(#batch-rounds[hidden]) { grid-template-columns: 1fr; }
 #launch {
   width: 100%;
   margin-top: 11px;

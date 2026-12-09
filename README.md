@@ -71,6 +71,8 @@ export default function decide(obs, memory) {
 
 ## 开赛与迭代
 
+真人参赛时，在大厅选中 2–6 辆坦克，把「驾驶方式」设为你要操控的那一辆，再点「进入真人对局」和「开始驾驶」。方向键或 WASD 控制前进、倒车和转向，空格每按一次开火。其余坦克仍由各自的策略控制。真人按单局比赛，出局后可观战，完成后会自动生成战报和可回放记录。
+
 ```sh
 # 1v1，两份脚本版本在开赛时锁定
 npm run battle -- --tank gpt-astra --tank gemini-carbon --rounds 200 --seed 42017

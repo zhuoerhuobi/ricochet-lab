@@ -1,7 +1,7 @@
 import { HZ, radians } from '../engine/game.mjs';
-import { randomFrom } from '../engine/maze.mjs';
 import { Replay } from '../engine/replay.mjs';
 import { COLORS, Field, HIT_EFFECT_TICKS, slotLabel } from './field.mjs';
+import { ArenaAudio } from './sound.mjs';
 
 const $ = id => document.getElementById(id);
 const element = (tag, className, text) => {
@@ -22,7 +22,7 @@ const field = new Field($('board'));
 const speeds = [0.5, 1, 2, 4];
 let report, replay, base, visible = [], roundId = 1, requestId = 0;
 let view = 'replay', playing = false, speed = 1, carry = 0, frame = 0, lastTime = null;
-let audio, impactSound, muted = true;
+const audio = new ArenaAudio();
 const displayed = { replay: null, tick: -1, settling: null, playing: false, view: '' };
 
 async function json(path) {
@@ -75,7 +75,7 @@ function fillReport() {
   });
   $('report-date').textContent = new Date(report.startedAt).toLocaleDateString('zh-CN');
   for (const [title, value] of [
-    ['批跑耗时', (summary.elapsedMs / 1000).toFixed(2) + ' s'],
+    [report.mode === 'human' ? '实战耗时' : '批跑耗时', (summary.elapsedMs / 1000).toFixed(2) + ' s'],
     ['模拟帧 / 秒', number.format(summary.ticksPerSecond)],
     ['平均局时', clock(summary.ticks / count)],
   ]) {
@@ -120,9 +120,9 @@ function fillReport() {
     panel.id = 'pilot-' + side;
     const shots = element('b', '', '0'), bounces = element('b', '', '0');
     shots.id = 'shots-' + side; bounces.id = 'bounces-' + side;
-    const metadata = bot.id ? bot.id + ' · ' + bot.sha256.slice(0, 7) : bot.file;
+    const metadata = bot.control === 'human' ? '真人键盘' : bot.id ? bot.id + ' · ' + bot.sha256.slice(0, 7) : bot.file;
     text.append(element('strong', '', bot.name), element('small', '', metadata));
-    if (bot.id) text.title = bot.file + ' · ' + bot.sha256;
+    if (bot.sha256) text.title = bot.file + ' · ' + bot.sha256;
     data.append('开火 ', shots, element('br'), '反弹 ', bounces);
     const badge = element('span', 'insignia', slotLabel(side));
     if (bot.avatar) {
@@ -218,41 +218,6 @@ function updateControls(force = false) {
   displayed.playing = playing; displayed.view = view;
 }
 
-function synthesizeImpact(context) {
-  const rate = context.sampleRate, length = Math.round(rate * 0.19);
-  const buffer = context.createBuffer(1, length, rate), samples = buffer.getChannelData(0);
-  const random = randomFrom(5187);
-  let phase = 0, lowNoise = 0;
-  for (let i = 0; i < length; i++) {
-    const t = i / rate;
-    const noise = random() * 2 - 1;
-    lowNoise += (noise - lowNoise) * 0.09;
-    phase += 2 * Math.PI * (43 + 95 * Math.exp(-28 * t)) / rate;
-    const crack = (noise - lowNoise) * 0.28 * Math.exp(-95 * t);
-    const body = (Math.sin(phase) * 0.38 + lowNoise * 0.33) * Math.exp(-27 * t);
-    const metal = (Math.sin(t * 2 * Math.PI * 740) + Math.sin(t * 2 * Math.PI * 1113)) * 0.025 * Math.exp(-46 * t);
-    samples[i] = (crack + body + metal) * Math.min(1, i / 18);
-  }
-  return buffer;
-}
-
-function beep(type) {
-  if (muted || !audio || audio.state !== 'running') return;
-  if (type === 'hit') {
-    const source = audio.createBufferSource();
-    source.buffer = impactSound; source.connect(audio.destination); source.start();
-    return;
-  }
-  const firing = type === 'fire', osc = audio.createOscillator(), gain = audio.createGain();
-  const t = audio.currentTime;
-  osc.type = firing ? 'triangle' : 'sine';
-  osc.frequency.setValueAtTime(firing ? 190 : 800, t);
-  osc.frequency.exponentialRampToValueAtTime(firing ? 49 : 208, t + 0.055);
-  gain.gain.setValueAtTime(0.065, t);
-  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
-  osc.connect(gain); gain.connect(audio.destination); osc.start(t); osc.stop(t + 0.055);
-}
-
 function advance(ms) {
   if (!playing) return;
   carry += ms * HZ * speed / 1000;
@@ -261,7 +226,7 @@ function advance(ms) {
     replay.next(); carry--;
     for (const e of replay.game.events) if (sound !== 'hit') sound = e.type;
   }
-  if (sound) beep(sound);
+  if (sound) audio.play(sound);
   if (replay.game.outcome) {
     setPlaying(false);
     field.draw(replay, 0, 0);
@@ -338,16 +303,7 @@ $('speed').onclick = () => {
   $('speed').textContent = speed + '×'; $('speed').setAttribute('aria-label', '播放速度 ' + speed + ' 倍');
 };
 $('sound').onclick = async () => {
-  if (muted) {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) return;
-    if (!audio) {
-      audio = new Audio();
-      impactSound = synthesizeImpact(audio);
-    }
-    await audio.resume();
-  }
-  muted = !muted;
+  const muted = !await audio.toggle();
   $('sound').setAttribute('aria-pressed', String(!muted)); $('sound').querySelector('.sound-wave').textContent = muted ? '×' : '))';
   $('sound').title = muted ? '开启音效' : '静音'; $('sound').setAttribute('aria-label', $('sound').title);
 };

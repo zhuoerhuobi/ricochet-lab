@@ -25,11 +25,23 @@ function updateSelection() {
   $('selected-count').textContent = ordered.length + ' / 6 辆';
   $('selected-tanks').replaceChildren(...ordered.map(tank => el('span', '', tank.name)));
   $('launch').disabled = ordered.length < 2;
+  const driver = $('human-driver'), prior = driver.value;
+  driver.replaceChildren(new Option('全部由 AI 驾驶', ''),
+    ...ordered.map(tank => new Option('我驾驶 ' + tank.name, tank.id)));
+  if (ordered.some(tank => tank.id === prior)) driver.value = prior;
+  updateDriver();
   for (const card of $('tank-list').children) {
     const checked = selected.has(card.dataset.id);
     card.classList.toggle('selected', checked);
     card.querySelector('[type=checkbox]').disabled = !checked && ordered.length >= 6;
   }
+}
+
+function updateDriver() {
+  const live = Boolean($('human-driver').value);
+  $('batch-rounds').hidden = live;
+  $('batch-rounds').querySelector('input').disabled = live;
+  $('launch').textContent = live ? '进入真人对局' : '开始比赛';
 }
 
 function tankCard(tank) {
@@ -104,11 +116,16 @@ function matchCard(match) {
   const caption = match.bots.length === 2 ? match.bots.map(bot => bot.name).join(' vs ') : match.bots.length + ' 人混战';
   const state = match.status === 'running' ? '进行中 ' + match.done + ' / ' + match.count
     : match.status === 'failed' ? '失败' : '已完成 · ' + match.count + ' 局';
-  card.append(el('strong', '', caption), el('div', 'match-meta', state + ' · ' + new Date(match.startedAt).toLocaleString('zh-CN')));
+  const mode = match.mode === 'human' ? '真人 · ' : '';
+  card.append(el('strong', '', caption), el('div', 'match-meta', mode + state + ' · ' + new Date(match.startedAt).toLocaleString('zh-CN')));
   if (match.status === 'complete') {
     const actions = el('div', 'match-actions'), replay = el('a', '', '看回放'), report = el('a', '', '看战报');
     replay.href = match.replay; report.href = match.replay + '&view=report';
     actions.append(replay, report); card.append(actions);
+  }
+  if (match.mode === 'human' && match.status === 'running') {
+    const actions = el('div', 'match-actions'), play = el('a', '', '进入真人对局');
+    play.href = match.play; actions.append(play); card.append(actions);
   }
   if (match.error) card.append(el('div', 'match-error', match.error));
   return card;
@@ -126,6 +143,7 @@ async function loadMatches() {
 
 $('refresh-tanks').onclick = loadTanks;
 $('refresh-matches').onclick = loadMatches;
+$('human-driver').onchange = updateDriver;
 $('create-tank').onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget, data = Object.fromEntries(new FormData(form));
@@ -141,10 +159,15 @@ $('start-match').onsubmit = async event => {
   event.preventDefault(); $('launch').disabled = true;
   const data = new FormData(event.currentTarget);
   const seed = data.get('seed');
+  const human = data.get('human');
   try {
-    const run = await request('matches', json('POST', {
-      tanks: [...selected], rounds: Number(data.get('rounds')), seed: seed === '' ? undefined : Number(seed),
-    }));
+    const settings = { tanks: [...selected], seed: seed === '' ? undefined : Number(seed) };
+    if (human) {
+      const run = await request('live', json('POST', { ...settings, human }));
+      location.assign(run.play);
+      return;
+    }
+    const run = await request('matches', json('POST', { ...settings, rounds: Number(data.get('rounds')) }));
     $('launch-status').textContent = '比赛已启动 · ' + run.count + ' 局 · 种子 ' + run.seed;
     await loadMatches();
   } catch (error) { $('launch-status').textContent = error.message; }

@@ -46,8 +46,11 @@
           <div class="arena-section-top"><h2>开赛</h2><span id="selected-count"></span></div>
           <div id="selected-tanks" class="selected-tanks"></div>
           <form id="start-match">
+            <label class="match-driver">驾驶方式
+              <select id="human-driver" name="human"><option value="">全部由 AI 驾驶</option></select>
+            </label>
             <div class="match-inputs">
-              <label>局数<input name="rounds" type="number" min="1" value="200" required></label>
+              <label id="batch-rounds">局数<input name="rounds" type="number" min="1" value="200" required></label>
               <label>地图种子<input name="seed" type="number" min="0" max="4294967295" placeholder="留空随机"></label>
             </div>
             <button id="launch" type="submit">开始比赛</button>
