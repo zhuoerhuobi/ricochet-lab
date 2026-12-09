@@ -1,4 +1,5 @@
 import { HZ, radians } from '../engine/game.mjs';
+import { randomFrom } from '../engine/maze.mjs';
 import { Replay } from '../engine/replay.mjs';
 import { COLORS, Field, HIT_EFFECT_TICKS, slotLabel } from './field.mjs';
 
@@ -20,9 +21,8 @@ const clock = ticks => (ticks / HZ).toFixed(1) + 's';
 const field = new Field($('board'));
 const speeds = [0.5, 1, 2, 4];
 let report, replay, base, visible = [], roundId = 1, requestId = 0;
-let view = 'replay', playing = false, speed = 1, carry = 0, frame = 0, lastTime = null, hitPause = 0;
-let audio, muted = true;
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let view = 'replay', playing = false, speed = 1, carry = 0, frame = 0, lastTime = null;
+let audio, impactSound, muted = true;
 const displayed = { replay: null, tick: -1, playing: false, view: '' };
 
 async function json(path) {
@@ -175,19 +175,18 @@ function selectListRow(scroll) {
 }
 
 function setPlaying(on) {
-  cancelAnimationFrame(frame); lastTime = null; carry = 0; hitPause = 0;
+  cancelAnimationFrame(frame); lastTime = null; carry = 0;
   playing = Boolean(on && replay && view === 'replay');
   if (playing && replay.game.tick >= replay.record.ticks) replay.seek(0);
   if (playing) frame = requestAnimationFrame(animate);
-  else if (replay && view === 'replay') field.draw(replay);
   updateControls();
 }
 
-function updateControls() {
+function updateControls(force = false) {
   if (!replay || !report) return;
   const { game, record } = replay;
   const changed = displayed.replay !== replay || displayed.playing !== playing || displayed.view !== view;
-  if (!changed && displayed.tick === game.tick) return;
+  if (!force && !changed && (displayed.tick === game.tick || (playing && game.tick - displayed.tick < 3))) return;
   if (changed || displayed.tick === record.ticks || game.outcome) {
     const status = game.outcome
       ? (game.outcome.winner === null ? '平局' : report.bots[game.outcome.winner].name + ' 胜') + ' · ' + reasonNames[game.outcome.reason]
@@ -215,42 +214,53 @@ function updateControls() {
   displayed.replay = replay; displayed.tick = game.tick; displayed.playing = playing; displayed.view = view;
 }
 
+function synthesizeImpact(context) {
+  const rate = context.sampleRate, length = Math.round(rate * 0.28);
+  const buffer = context.createBuffer(1, length, rate), samples = buffer.getChannelData(0);
+  const random = randomFrom(5187);
+  let phase = 0, lowNoise = 0;
+  for (let i = 0; i < length; i++) {
+    const t = i / rate;
+    const noise = random() * 2 - 1;
+    lowNoise += (noise - lowNoise) * 0.09;
+    phase += 2 * Math.PI * (43 + 95 * Math.exp(-28 * t)) / rate;
+    const crack = (noise - lowNoise) * 0.28 * Math.exp(-95 * t);
+    const body = (Math.sin(phase) * 0.38 + lowNoise * 0.29) * Math.exp(-18 * t);
+    const metal = (Math.sin(t * 2 * Math.PI * 740) + Math.sin(t * 2 * Math.PI * 1113)) * 0.032 * Math.exp(-36 * t);
+    samples[i] = (crack + body + metal) * Math.min(1, i / 18);
+  }
+  return buffer;
+}
+
 function beep(type) {
   if (muted || !audio || audio.state !== 'running') return;
-  const notes = type === 'hit' ? [
-    ['triangle', 155, 42, 0.21, 0.18],
-    ['sawtooth', 830, 100, 0.055, 0.045],
-  ] : type === 'fire' ? [['triangle', 190, 49, 0.055, 0.065]] : [['sine', 800, 208, 0.055, 0.065]];
-  const t = audio.currentTime;
-  for (const [shape, start, end, duration, volume] of notes) {
-    const osc = audio.createOscillator(), gain = audio.createGain();
-    osc.type = shape;
-    osc.frequency.setValueAtTime(start, t);
-    osc.frequency.exponentialRampToValueAtTime(end, t + duration);
-    gain.gain.setValueAtTime(volume, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
-    osc.connect(gain); gain.connect(audio.destination); osc.start(t); osc.stop(t + duration);
+  if (type === 'hit') {
+    const source = audio.createBufferSource();
+    source.buffer = impactSound; source.connect(audio.destination); source.start();
+    return;
   }
+  const firing = type === 'fire', osc = audio.createOscillator(), gain = audio.createGain();
+  const t = audio.currentTime;
+  osc.type = firing ? 'triangle' : 'sine';
+  osc.frequency.setValueAtTime(firing ? 190 : 800, t);
+  osc.frequency.exponentialRampToValueAtTime(firing ? 49 : 208, t + 0.055);
+  gain.gain.setValueAtTime(0.065, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+  osc.connect(gain); gain.connect(audio.destination); osc.start(t); osc.stop(t + 0.055);
 }
 
 function advance(ms) {
   if (!playing) return;
-  const held = Math.min(ms, hitPause);
-  hitPause -= held;
-  carry += (ms - held) * HZ * speed / 1000;
+  carry += ms * HZ * speed / 1000;
   let sound;
   while (carry >= 1 && !replay.game.outcome) {
     replay.next(); carry--;
     for (const e of replay.game.events) if (sound !== 'hit') sound = e.type;
-    if (sound === 'hit' && !reducedMotion.matches && !replay.game.outcome) {
-      hitPause = 52 / Math.max(1, speed);
-      carry = 0;
-      break;
-    }
   }
   if (sound) beep(sound);
   if (replay.game.outcome) {
     setPlaying(false);
+    field.draw(replay, 0, 0);
     if (replay.game.outcome.reason !== 'timeout') {
       const end = performance.now(), finished = replay;
       const impact = now => {
@@ -259,10 +269,9 @@ function advance(ms) {
         field.draw(replay, 0, age);
         if (age < HIT_EFFECT_TICKS) frame = requestAnimationFrame(impact);
       };
-      field.draw(replay, 0, 0);
       frame = requestAnimationFrame(impact);
     }
-  } else field.draw(replay, hitPause > 0 ? 0 : 1 - carry);
+  } else field.draw(replay, 1 - carry, carry);
   updateControls();
 }
 
@@ -275,9 +284,9 @@ function animate(now) {
 
 function seek(tick) {
   if (!replay) return;
-  replay.seek(tick); carry = 0; hitPause = 0; lastTime = null;
+  replay.seek(tick); carry = 0; lastTime = null;
   if (replay.game.outcome) setPlaying(false);
-  field.draw(replay); updateControls();
+  field.draw(replay); updateControls(true);
 }
 
 async function selectRound(id, nextView = 'replay', autoplay = false) {
@@ -328,7 +337,11 @@ $('sound').onclick = async () => {
   if (muted) {
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) return;
-    audio ??= new Audio(); await audio.resume();
+    if (!audio) {
+      audio = new Audio();
+      impactSound = synthesizeImpact(audio);
+    }
+    await audio.resume();
   }
   muted = !muted;
   $('sound').setAttribute('aria-pressed', String(!muted)); $('sound').querySelector('.sound-wave').textContent = muted ? '×' : '))';

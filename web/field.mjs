@@ -3,7 +3,7 @@ import { HZ, radians, RULES } from '../engine/game.mjs';
 
 export const COLORS = ['#ff955e', '#79dac4', '#d5aff7', '#f3d77a', '#81bcfb', '#f894b3'];
 export const slotLabel = id => String.fromCharCode(65 + id);
-export const HIT_EFFECT_TICKS = 32;
+export const HIT_EFFECT_TICKS = 42;
 const palettes = [
   { light: '#ffcc96', paint: '#e1824e', shade: '#9f4f2d', rim: '#ffc593' },
   { light: '#beffdc', paint: '#66b9a6', shade: '#376e65', rim: '#a4f3d9' },
@@ -12,6 +12,7 @@ const palettes = [
   { light: '#c4e4ff', paint: '#679ed5', shade: '#3b5e89', rim: '#a8d4ff' },
   { light: '#ffd5e5', paint: '#d67398', shade: '#884260', rim: '#ffaac9' },
 ];
+const wreck = { light: '#626457', paint: '#42473b', shade: '#292f29', rim: '#555b4c' };
 const PAD = 22, TAU = Math.PI * 2;
 
 function nameWithin(ctx, name, maxWidth) {
@@ -138,7 +139,7 @@ function buildFloor(ctx, map) {
 function tankArt(ctx, tank, fraction) {
   const interpolation = tank.alive ? fraction : 0;
   const x = tank.x - tank.vx * interpolation / HZ, y = tank.y - tank.vy * interpolation / HZ;
-  const color = COLORS[tank.id], p = palettes[tank.id];
+  const color = COLORS[tank.id], p = tank.alive ? palettes[tank.id] : wreck;
   ctx.save(); ctx.translate(x, y);
   if (tank.alive) {
     const halo = ctx.createRadialGradient(0, 0, 9, 0, 0, 27);
@@ -152,23 +153,23 @@ function tankArt(ctx, tank, fraction) {
     const ty = side < 0 ? -10 : 5;
     ctx.fillStyle = '#111c19'; ctx.fillRect(-12, ty, 23.5, 5.3);
     for (let d = -11 + tread; d < 11; d += 4) {
-      ctx.fillStyle = '#849087'; ctx.fillRect(d, ty + 0.6, 1.8, 3.7);
+      ctx.fillStyle = tank.alive ? '#849087' : '#53594c'; ctx.fillRect(d, ty + 0.6, 1.8, 3.7);
     }
     line(ctx, -10, ty, 10.5, ty, p.shade, 1);
   }
-  polygon(ctx, [-11,-7, 5.8,-7, 11,-4.2, 11,4.2, 5.8,7, -11,7], tank.alive ? p.paint : '#575f50');
+  polygon(ctx, [-11,-7, 5.8,-7, 11,-4.2, 11,4.2, 5.8,7, -11,7], p.paint);
   polygon(ctx, [-10,-6, 5.5,-6, 9,-4.4, -8,-4.4], p.light);
   ctx.fillStyle = '#314038'; ctx.fillRect(-8.5, -3, 3.2, 6);
   line(ctx, -7.2, -2, -7.2, 2, '#879286', 0.7);
   circle(ctx, 0, 0.6, 6.4, '#35443a');
-  circle(ctx, 0, -0.5, 5.8, tank.alive ? p.rim : '#747a66');
+  circle(ctx, 0, -0.5, 5.8, p.rim);
   circle(ctx, 0.6, 0, 4.6, p.paint);
   const recoil = Math.max(0, (tank.cooldown - RULES.cooldownTicks + 5) / 5) * 2;
   ctx.fillStyle = '#24372f'; ctx.fillRect(3, -2.1, 14 - recoil, 4.2);
   ctx.fillStyle = p.light; ctx.fillRect(4, -1.8, 11.5 - recoil, 1.7);
   ctx.fillStyle = p.shade; ctx.fillRect(14 - recoil, -2.5, 4, 5);
   line(ctx, 15.5 - recoil, -1.7, 17 - recoil, -1.7, p.rim, 1);
-  circle(ctx, -1.8, -1.9, 1.2, '#f6f4cb');
+  circle(ctx, -1.8, -1.9, 1.2, tank.alive ? '#f6f4cb' : '#333a2e');
   ctx.restore();
 }
 
@@ -181,38 +182,78 @@ function projectile(ctx, b, fraction) {
   circle(ctx, x, y, 5, color + '39'); circle(ctx, x, y, 2.8, color); circle(ctx, x, y, 1.3, '#fff8d8');
 }
 
-function elimination(ctx, event, age) {
-  const { x, y } = event;
-  const time = age / HIT_EFFECT_TICKS;
-  const expansion = 1 - (1 - time) ** 3;
+function glowStamp(colors) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  const glow = ctx.createRadialGradient(48, 48, 0, 48, 48, 48);
+  glow.addColorStop(0, colors[0]);
+  glow.addColorStop(0.38, colors[1]);
+  glow.addColorStop(1, colors[2]);
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, 96, 96);
+  return canvas;
+}
 
+function prepareImpact(event) {
+  const rng = randomFrom(Math.imul(event.tick, 8191) ^ (event.target * 127 + event.owner));
+  const sparks = Array.from({ length: 15 }, (_, i) => {
+    const forward = i < 11;
+    const angle = (forward ? 0 : Math.PI) + (rng() - 0.5) * (forward ? 1.6 : 2.4);
+    const reach = 23 + rng() * 39;
+    return {
+      dx: Math.cos(angle), dy: Math.sin(angle), reach, life: 9 + rng() * 14,
+      chip: i % 4 === 0, hot: i % 3 === 0,
+    };
+  });
+  return {
+    angle: Math.atan2(event.vy, event.vx), sparks,
+    smoke: Array.from({ length: 4 }, (_, i) => ({ x: 5 + rng() * 14, y: (i - 1.5) * (4 + rng() * 6) })),
+  };
+}
+
+function elimination(ctx, event, age, art) {
+  const { angle, sparks, smoke } = art.impacts.get(event);
   ctx.save();
-  if (age < 10) {
-    const radius = 21 + 32 * expansion;
-    const flash = ctx.createRadialGradient(x, y, 1, x, y, radius);
-    flash.addColorStop(0, '#fff4cef2');
-    flash.addColorStop(0.27, '#ffab58b5');
-    flash.addColorStop(1, '#ff792900');
-    ctx.globalAlpha = (1 - age / 10) ** 2;
-    circle(ctx, x, y, radius, flash);
-  }
-  ctx.globalAlpha = (1 - time) ** 1.6;
-  ctx.strokeStyle = '#ffce8a';
-  ctx.lineWidth = 2.6 - 1.7 * expansion;
-  ctx.beginPath(); ctx.arc(x, y, 10 + 39 * expansion, 0, TAU); ctx.stroke();
+  ctx.translate(event.x, event.y); ctx.rotate(angle);
 
-  for (let n = 0; n < 17; n++) {
-    const angle = n * 2.39996 + x * 0.13;
-    const reach = 6 + expansion * (22 + ((n * 13) % 31));
-    const tail = Math.max(2, reach - 8 * (1 - time));
-    const dx = Math.cos(angle), dy = Math.sin(angle);
-    line(ctx, x + dx * tail, y + dy * tail, x + dx * reach, y + dy * reach,
-      n % 3 === 0 ? '#fff3bc' : '#fb913e', n % 3 === 0 ? 2.2 : 1.3);
+  // A sharp contact frame, then a bloom, with the wreck anchored under both.
+  if (age < 9) {
+    const radius = 24 + 12 * (1 - (1 - age / 9) ** 2);
+    ctx.globalAlpha = (1 - age / 9) ** 2;
+    ctx.drawImage(art.flare, -radius, -radius, radius * 2, radius * 2);
+  }
+  if (age < 3.5) {
+    ctx.globalAlpha = 1 - age / 3.5;
+    polygon(ctx, [-18, 0, -3, -2, 2, -9, 6, -3, 24, 0, 6, 3, 2, 8, -3, 2], '#fff8dd');
+    line(ctx, -24, 0, -8, 0, '#ffc16a', 2.1);
+  }
+  if (age > 2) {
+    const drift = age / HIT_EFFECT_TICKS;
+    const radius = 8 + 13 * drift;
+    ctx.globalAlpha = Math.min(1, (age - 2) / 6) * (1 - drift) * 0.86;
+    for (const puff of smoke) {
+      ctx.drawImage(art.smoke, puff.x * drift - radius, puff.y * (0.3 + drift) - radius, radius * 2, radius * 2);
+    }
+  }
+  for (const spark of sparks) {
+    if (age >= spark.life) continue;
+    const t = age / spark.life;
+    const reach = 5 + spark.reach * (1 - (1 - t) ** 2);
+    const x = spark.dx * reach, y = spark.dy * reach;
+    const color = spark.hot ? '#fff4cb' : '#ffa655';
+    ctx.globalAlpha = (1 - t) ** 1.4;
+    if (spark.chip) {
+      ctx.fillStyle = '#4e4032'; ctx.fillRect(x - 2.2, y - 1.7, 4.4, 3.4);
+      ctx.fillStyle = color; ctx.fillRect(x - 2.2, y - 1.7, 4.4, 1.2);
+    } else {
+      const tail = Math.min(reach, 5 + 11 * (1 - t));
+      line(ctx, x - spark.dx * tail, y - spark.dy * tail, x, y, color, spark.hot ? 1.8 : 1);
+    }
   }
   ctx.restore();
 }
 
-function effects(ctx, replay, tick) {
+function effects(ctx, replay, tick, art) {
   const events = replay.events;
   let lo = 0, hi = events.length;
   while (lo < hi) {
@@ -220,7 +261,7 @@ function effects(ctx, replay, tick) {
     if (events[mid].tick <= tick) lo = mid + 1;
     else hi = mid;
   }
-  const impacted = new Set();
+  let impacted = 0;
   for (let i = lo - 1; i >= 0; i--) {
     const e = events[i], age = tick - e.tick;
     if (age >= HIT_EFFECT_TICKS) break;
@@ -230,8 +271,9 @@ function effects(ctx, replay, tick) {
       continue;
     }
     if (e.type === 'hit') {
-      if (!impacted.has(e.target)) elimination(ctx, e, age);
-      impacted.add(e.target);
+      const bit = 1 << e.target;
+      if (!(impacted & bit)) elimination(ctx, e, age, art);
+      impacted |= bit;
       continue;
     }
     if (age > 10) continue;
@@ -251,6 +293,11 @@ export class Field {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.layer = document.createElement('canvas');
+    this.impactArt = {
+      flare: glowStamp(['#fff9d7', '#ff9236cf', '#f8742800']),
+      smoke: glowStamp(['#212723b0', '#3c413881', '#45483c00']),
+      impacts: new Map(),
+    };
     this.labels = [];
     this.resize = new ResizeObserver(([entry]) => {
       this.rect = entry.contentRect;
@@ -314,6 +361,10 @@ export class Field {
   }
 
   draw(replay, fraction = 0, effectAge = replay.game.outcome ? 10 : 0) {
+    if (this.replay !== replay) {
+      this.impactArt.impacts = new Map(replay.events.filter(event => event.type === 'hit')
+        .map(event => [event, prepareImpact(event)]));
+    }
     this.replay = replay;
     const map = replay.game.map, canvas = this.canvas, ctx = this.ctx;
     const rect = this.rect ?? canvas.getBoundingClientRect();
@@ -334,7 +385,7 @@ export class Field {
     ctx.setTransform(this.scale, 0, 0, this.scale, this.ox, this.oy);
     for (const tank of replay.game.tanks) tankArt(ctx, tank, fraction);
     for (const shot of replay.game.bullets) projectile(ctx, shot, fraction);
-    effects(ctx, replay, replay.game.tick + effectAge);
+    effects(ctx, replay, replay.game.tick + effectAge, this.impactArt);
     this.drawNameplates(replay.game.tanks, fraction, dpr, width / dpr);
   }
 }

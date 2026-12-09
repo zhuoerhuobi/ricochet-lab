@@ -144,6 +144,7 @@ function advanceBullet(game, shot, hits) {
       const event = {
         type: 'hit', owner: shot.owner, target: target.id, bounces: shot.bounces,
         x: shot.x + dx * fraction, y: shot.y + dy * fraction,
+        vx: shot.vx, vy: shot.vy,
         time: 1 / HZ - remaining + remaining * fraction,
       };
       game.events.push(event);
