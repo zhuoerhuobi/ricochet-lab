@@ -250,7 +250,7 @@ export class Field {
     const ctx = this.ctx, scale = this.scale / dpr;
     const size = Math.max(10, Math.min(15, Math.round(12 * scale)));
     const font = '600 ' + Math.max(8, Math.min(11, Math.round(9 * scale))) + 'px system-ui, sans-serif';
-    const maxText = Math.max(48, Math.min(76, Math.round(62 * scale)));
+    const maxText = Math.max(62, Math.min(88, Math.round(75 * scale)));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.textBaseline = 'middle';
     if (font !== this.font || size !== this.avatarSize || maxText !== this.maxText) {

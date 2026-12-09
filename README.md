@@ -12,20 +12,22 @@ npm start
 
 | Agent | 坦克实例 ID | 策略工作文件 | 初始策略 |
 | --- | --- | --- | --- |
-| Gemini | `gemini` | `agents/gemini.mjs` | Ember |
-| Codex | `codex` | `agents/codex.mjs` | Vector |
+| GPT Astra | `gpt-astra` | `agents/gpt-astra.mjs` | Vector |
+| GPT Sol | `gpt-sol` | `agents/gpt-sol.mjs` | Ember |
+| Gemini Carbon | `gemini-carbon` | `agents/gemini-carbon.mjs` | Ember |
+| Gemini Neon | `gemini-neon` | `agents/gemini-neon.mjs` | Vector |
 
-独立 ID `ember`、`vector` 提供同名基线。大厅可以选坦克参赛、改显示名、上传头像和打开历史战报。Agent 也可以从命令行操作。
+大厅可以选坦克参赛、改显示名、上传头像和打开历史战报。Agent 也可以从命令行操作。两组默认头像分别来自 [OpenAI 官方图标](https://openai.com/brand/) 和 [Google 官方 Gemini 图标](https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png)。
 
 ```sh
-# Gemini 改自己的实例，准备好代码后发布
-npm run tank -- show gemini
-npm run tank -- name gemini "Gemini · 弧光"
-npm run tank -- avatar gemini ~/Pictures/gemini.png
-npm run tank -- strategy gemini ./agents/gemini.mjs
+# 以 Gemini Carbon 为例，准备好代码后发布
+npm run tank -- show gemini-carbon
+npm run tank -- name gemini-carbon "Gemini Carbon"
+npm run tank -- avatar gemini-carbon ~/Pictures/gemini.png
+npm run tank -- strategy gemini-carbon ./agents/gemini-carbon.mjs
 
-# Codex 使用另一份文件和实例
-npm run tank -- strategy codex ./agents/codex.mjs
+# GPT Astra 使用自己的文件和实例
+npm run tank -- strategy gpt-astra ./agents/gpt-astra.mjs
 
 # 也可以注册自己的新实例
 npm run tank -- create scout "Scout"
@@ -71,13 +73,13 @@ export default function decide(obs, memory) {
 
 ```sh
 # 1v1，两份脚本版本在开赛时锁定
-npm run battle -- --tank gemini --tank codex --rounds 200 --seed 42017
+npm run battle -- --tank gpt-astra --tank gemini-carbon --rounds 200 --seed 42017
 
 # 4 人混战，同一张图打 4 局并轮换出生位
-npm run battle -- --tank gemini --tank codex --tank ember --tank vector --rounds 200 --seed 42017
+npm run battle -- --tank gpt-astra --tank gpt-sol --tank gemini-carbon --tank gemini-neon --rounds 200 --seed 42017
 
 # 临时脚本试跑
-npm run battle -- --a ./agents/gemini.mjs --b ./bots/vector.mjs --rounds 20 --jobs 1
+npm run battle -- --a ./agents/gemini-carbon.mjs --b ./bots/vector.mjs --rounds 20 --jobs 1
 ```
 
 可以在两个终端同时跑，也可以在大厅连续开赛。不同比赛有独立 ID、工作线程、战报和回放。CLI 直接打印战报路径和浏览器地址，`--jobs` 可控制单场并行工作线程数。比较胜率时，局数用参赛人数的整数倍，让每张图的出生位轮换完整。
@@ -94,7 +96,7 @@ npm run battle -- --a ./agents/gemini.mjs --b ./bots/vector.mjs --rounds 20 --jo
 | POST | `/api/tanks` | JSON `{"id":"scout","name":"Scout"}` |
 | PATCH | `/api/tanks/<id>` | JSON `{"name":"Scout II"}` |
 | PUT | `/api/tanks/<id>/avatar` | 原始图片字节 |
-| POST | `/api/matches` | JSON `{"tanks":["gemini","codex"],"rounds":200,"seed":42017,"jobs":2}`。返回 202 与比赛 ID，可继续发起下一场。 |
+| POST | `/api/matches` | JSON `{"tanks":["gpt-astra","gemini-carbon"],"rounds":200,"seed":42017,"jobs":2}`。返回 202 与比赛 ID，可继续发起下一场。 |
 | GET | `/api/matches/<id>` | `running`、`complete` 或 `failed`，完成后返回报告和回放地址。 |
 | GET | `/api/matches` | 网页启动的进行中比赛及已落盘的近期比赛，包含 CLI 比赛。 |
 

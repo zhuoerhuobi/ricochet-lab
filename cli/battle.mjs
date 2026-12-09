@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ENGINE, HZ } from '../engine/game.mjs';
 import { ROOT, RUNS, VIEWER_HOST } from './paths.mjs';
-import { InputError, selectTanks } from './tanks.mjs';
+import { DEFAULT_TANK_IDS, InputError, selectTanks } from './tanks.mjs';
 
 function integer(value, label, min, max = Number.MAX_SAFE_INTEGER) {
   const number = Number(value);
@@ -20,11 +20,11 @@ export async function prepareBatch(options = {}) {
   const seed = integer(options.seed ?? 42017, 'seed', 0, 0xffffffff);
   const jobs = Math.min(rounds, integer(options.jobs ?? Math.min(6, availableParallelism()), 'jobs', 1));
   if (options.tank && (options.a || options.b)) throw new InputError('--tank 和 --a/--b 需要分别使用');
-  const roster = options.tank ? await selectTanks(options.tank) : await Promise.all([
+  const roster = options.a || options.b ? await Promise.all([
     options.a ?? join(ROOT, 'bots/ember.mjs'), options.b ?? join(ROOT, 'bots/vector.mjs'),
   ].map(async file => ({
     script: resolve(file), file: basename(file), sha256: createHash('sha256').update(await readFile(file)).digest('hex'),
-  })));
+  }))) : await selectTanks(options.tank ?? DEFAULT_TANK_IDS);
   const startedAt = new Date().toISOString();
   const id = startedAt.replace(/[^0-9]/g, '').slice(0, 17) + '-' + randomUUID();
   return { id, startedAt, rounds, seed, jobs, roster };
@@ -108,7 +108,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       a: { type: 'string' }, b: { type: 'string' }, rounds: { type: 'string' }, tank: { type: 'string', multiple: true },
       seed: { type: 'string' }, jobs: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     } });
-    if (values.help) console.log('npm run battle -- --tank gemini --tank codex [--tank ember ...] --rounds 200 --seed 42017 [--jobs 4]');
+    if (values.help) console.log('npm run battle -- --tank gpt-astra --tank gemini-carbon [--tank gpt-sol ...] --rounds 200 --seed 42017 [--jobs 4]');
     else {
       const report = await runBatch(values);
       console.log('回放（默认服务） http://' + VIEWER_HOST + ':' + (process.env.PORT ?? 4173) + '/?run=' + report.id);

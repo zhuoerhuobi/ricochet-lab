@@ -10,11 +10,12 @@ export const AVATAR_LIMIT = 2 * 1024 * 1024;
 const TANKS = join(DATA, 'tanks');
 const STRATEGIES = join(DATA, 'strategies');
 const defaults = new Map([
-  ['gemini', { name: 'Gemini', file: 'bots/ember.mjs' }],
-  ['codex', { name: 'Codex', file: 'bots/vector.mjs' }],
-  ['ember', { name: 'Ember', file: 'bots/ember.mjs' }],
-  ['vector', { name: 'Vector', file: 'bots/vector.mjs' }],
+  ['gpt-astra', { name: 'GPT Astra', file: 'bots/vector.mjs', avatar: '/brand/openai.png' }],
+  ['gpt-sol', { name: 'GPT Sol', file: 'bots/ember.mjs', avatar: '/brand/openai.png' }],
+  ['gemini-carbon', { name: 'Gemini Carbon', file: 'bots/ember.mjs', avatar: '/brand/gemini.png' }],
+  ['gemini-neon', { name: 'Gemini Neon', file: 'bots/vector.mjs', avatar: '/brand/gemini.png' }],
 ]);
+export const DEFAULT_TANK_IDS = Object.freeze([...defaults.keys()]);
 
 export class InputError extends Error {
   constructor(message, status = 400) {
@@ -62,7 +63,7 @@ export async function readTank(id) {
   if (!profile && !initial) throw new InputError('找不到坦克 ' + id, 404);
   const script = version ? join(STRATEGIES, version.sha256 + '.mjs') : join(ROOT, initial?.file ?? 'bots/ember.mjs');
   const strategy = version ?? { file: basename(script), sha256: sha256(await readFile(script)) };
-  return { id, name: profile?.name ?? initial.name, avatar, strategy, script };
+  return { id, name: profile?.name ?? initial.name, avatar: avatar ?? initial?.avatar ?? null, strategy, script };
 }
 
 export function publicTank({ id, name, avatar, strategy }) {

@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
-const selected = new Set(['gemini', 'codex']);
-let tanks = [], refreshingMatches = false;
+const selected = new Set();
+let tanks = [], loaded = false, refreshingMatches = false;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -90,6 +90,10 @@ function tankCard(tank) {
 async function loadTanks() {
   try {
     tanks = await request('tanks');
+    if (!loaded) {
+      tanks.slice(0, 4).forEach(tank => selected.add(tank.id));
+      loaded = true;
+    }
     $('tank-list').replaceChildren(...tanks.map(tankCard));
     updateSelection(); $('roster-status').textContent = '';
   } catch (error) { $('roster-status').textContent = error.message; }
