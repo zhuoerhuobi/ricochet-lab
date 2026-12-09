@@ -16,6 +16,10 @@ const defaults = new Map([
   ['gemini-neon', { name: 'Gemini Neon', file: 'bots/vector.mjs', avatar: '/brand/gemini.png' }],
 ]);
 export const DEFAULT_TANK_IDS = Object.freeze([...defaults.keys()]);
+const difficulties = new Map([['easy', '简单'], ['medium', '中等'], ['hard', '困难']]);
+for (const [difficulty, label] of difficulties) {
+  defaults.set('practice-' + difficulty, { name: label + '陪练', file: 'bots/' + difficulty + '.mjs' });
+}
 
 export class InputError extends Error {
   constructor(message, status = 400) {
@@ -83,14 +87,20 @@ export async function listTanks() {
   return entries.filter(Boolean).map(publicTank);
 }
 
-export async function createTank(id, displayName) {
+export async function createTank(id, displayName, difficulty = 'easy') {
   const dir = directoryFor(id), name = cleanName(displayName);
+  if (!difficulties.has(difficulty)) throw new InputError('请选择简单、中等或困难');
   if (defaults.has(id)) throw new InputError('坦克 ID 已存在', 409);
   await mkdir(TANKS, { recursive: true });
   // Build the record privately, then publish the directory in one operation.
   const draft = join(DATA, '.tank-' + randomUUID());
   try {
     await mkdir(draft);
+    const file = difficulty + '.mjs', bytes = await readFile(join(ROOT, 'bots', file));
+    const hash = sha256(bytes);
+    await mkdir(STRATEGIES, { recursive: true });
+    await atomicWrite(join(STRATEGIES, hash + '.mjs'), bytes);
+    await writeFile(join(draft, 'strategy.json'), JSON.stringify({ file, sha256: hash }));
     await writeFile(join(draft, 'profile.json'), JSON.stringify({ name }));
     await rename(draft, dir);
   } catch (error) {

@@ -125,7 +125,7 @@ export async function api(request, response, parts) {
       if (!id && method === 'GET') return send(response, 200, await listTanks());
       if (!id && method === 'POST') {
         const body = await readJson(request);
-        return send(response, 201, await createTank(body.id, body.name));
+        return send(response, 201, await createTank(body.id, body.name, body.difficulty));
       }
       if (id && !action && method === 'GET') return send(response, 200, publicTank(await readTank(id)));
       if (id && !action && method === 'PATCH') return send(response, 200, await renameTank(id, (await readJson(request)).name));

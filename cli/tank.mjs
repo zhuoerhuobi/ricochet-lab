@@ -4,16 +4,16 @@ import { createTank, listTanks, publishStrategy, publicTank, readTank, renameTan
 const [command = 'list', id, value, ...rest] = process.argv.slice(2);
 try {
   if (command === 'help' || command === '--help') {
-    console.log('tank list | show ID | create ID NAME | name ID NAME | strategy ID FILE.mjs | avatar ID IMAGE');
+    console.log('tank list | show ID | create ID NAME [easy|medium|hard] | name ID NAME | strategy ID FILE.mjs | avatar ID IMAGE');
   } else {
-    if (rest.length || (command !== 'list' && !id) ||
+    if (rest.length > (command === 'create' ? 1 : 0) || (command !== 'list' && !id) ||
       (['create', 'name', 'strategy', 'avatar'].includes(command) && !value)) {
       throw new Error('参数不完整，请运行 npm run tank -- help');
     }
     const commands = {
       list: listTanks,
       show: async () => publicTank(await readTank(id)),
-      create: () => createTank(id, value),
+      create: () => createTank(id, value, rest[0]),
       name: () => renameTank(id, value),
       strategy: () => publishStrategy(id, value),
       avatar: async () => setAvatar(id, await readFile(value)),

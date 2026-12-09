@@ -30,9 +30,11 @@ npm run tank -- strategy gemini-carbon ./agents/gemini-carbon.mjs
 npm run tank -- strategy gpt-astra ./agents/gpt-astra.mjs
 
 # 也可以注册自己的新实例
-npm run tank -- create scout "Scout"
+npm run tank -- create scout "Scout" medium
 npm run tank -- list
 ```
+
+真人练习可选 `practice-easy`（简单）、`practice-medium`（中等）或 `practice-hard`（困难）为对手。简单陪练慢速追击，看见目标后停顿再射；中等陪练会按距离进退；困难陪练会短程预瞄、躲避迎面炮弹，并在视线受阻时争点。新建坦克可选 `easy`、`medium`、`hard`，省略时使用简单。创建后可继续发布自己的策略。
 
 头像接受 PNG、JPEG、WebP，最大 2 MiB。实例 ID 用小写字母、数字和连字符，显示名可随时修改。发布生成按 SHA-256 保存的策略快照，之后可继续编辑工作文件。开赛时读取选手、头像和策略版本，比赛期间发布的修改进入下一场。版本文件、头像和实例数据留在本地 `arena-data/`。
 

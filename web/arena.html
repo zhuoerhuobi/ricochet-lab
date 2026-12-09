@@ -51,6 +51,7 @@
             <form id="create-tank">
               <label>坦克 ID<input name="id" placeholder="my-tank" maxlength="32" pattern="[a-z0-9][a-z0-9\-]{0,31}" required></label>
               <label>显示名称<input name="name" maxlength="36" required></label>
+              <label>默认策略难度<select name="difficulty"><option value="easy">简单 · 慢速单发</option><option value="medium">中等 · 控距直射</option><option value="hard">困难 · 预瞄、闪避与争点</option></select></label>
               <button class="arena-button" type="submit">创建</button>
               <span id="create-status" role="status"></span>
             </form>
