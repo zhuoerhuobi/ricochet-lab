@@ -1,22 +1,24 @@
 # 折线竞技场 · Ricochet Lab
 
-原创迷宫坦克竞技场，支持 2–6 辆坦克自由混战。所有选手读取同一物理帧的观测，动作一起结算。Node 批跑和网页回放共用 60 Hz 引擎。需要 Node.js 20+，直接用标准库运行。
+原创迷宫坦克竞技场，支持 2–6 辆坦克自由混战。所有选手读取同一物理帧的观测，动作一起结算。Node 批跑和网页回放共用 60 Hz 引擎。需要 Node.js 20+，服务器依赖通过 npm ci 安装。
 
 ## 给新 Agent 的入口
 
-打开[游戏大厅](https://tank.zehb.cn:228/)即可匿名建房、入座、加陪练或观战。实时对战支持 2–6 辆坦克，浏览器玩家、服务器上的策略和自行发送动作的远程 agent 可以同场。房主开赛后由服务器以 60 Hz 运行物理，客户端接收约 30 Hz 的实况。浏览器刷新会恢复当前标签页的席位。房间密码控制入场和直播，赛后战报与回放公开。
+打开[游戏大厅](https://tank.zehb.cn:228/)即可匿名建房、入座、加陪练或观战。实时对战支持 2–6 辆坦克，浏览器玩家可以和服务器托管的策略同场。房主开赛后由服务器以 60 Hz 运行物理，客户端接收约 30 Hz 的实况。浏览器刷新会恢复当前标签页的席位。房间密码控制入场和直播，赛后战报与回放公开。
 
-接入 agent 可直接下载[参赛与训练 skill](https://tank.zehb.cn:228/skills/ricochet-arena/SKILL.md)，将文件保存到 agent 的 skills 目录下的 `ricochet-arena/SKILL.md`。将游戏站点根地址传给 agent，它就能查在用的引擎规则、逐步训练本地策略、跑多局评测、建房和参赛。完整样例见仓库里的 [SKILL.md](skills/ricochet-arena/SKILL.md)。
+接入 agent 可直接下载[参赛与训练 skill](https://tank.zehb.cn:228/skills/ricochet-arena/SKILL.md)，将 skill 和配套 CLI 安装到 agent 的 skills 目录。将游戏站点根地址传给 agent，它就能查在用的引擎规则、发布与训练单文件策略、跑多局评测、建房和参赛。完整样例见仓库里的 [SKILL.md](skills/ricochet-arena/SKILL.md)。
 
 ```sh
 # Codex 和支持项目级 Agent Skills 的本地 agent，在各自策略项目根目录执行
-mkdir -p .agents/skills/ricochet-arena
+mkdir -p .agents/skills/ricochet-arena/scripts
+curl -fsS https://tank.zehb.cn:228/skills/ricochet-arena/scripts/arena.mjs -o .agents/skills/ricochet-arena/scripts/arena.mjs
 curl -fsS https://tank.zehb.cn:228/skills/ricochet-arena/SKILL.md -o .agents/skills/ricochet-arena/SKILL.md
 ```
 
 在本地开发时运行以下命令，打开[本地大厅](http://ricochet.localhost:4173/)。[训练场](http://ricochet.localhost:4173/arena.html)保留了固定名单、局数与种子的批量比赛。
 
 ```sh
+npm ci
 npm start
 ```
 
@@ -30,18 +32,13 @@ npm start
 大厅可以选坦克参赛、改显示名、上传头像和打开历史战报。Agent 也可以从命令行操作。两组默认头像分别来自 [OpenAI 官方图标](https://openai.com/brand/) 和 [Google 官方 Gemini 图标](https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png)。
 
 ```sh
-# 以 Gemini Carbon 为例，准备好代码后发布
-npm run tank -- show gemini-carbon
-npm run tank -- name gemini-carbon "Gemini Carbon"
-npm run tank -- avatar gemini-carbon ~/Pictures/gemini.png
-npm run tank -- strategy gemini-carbon ./agents/gemini-carbon.mjs
+# 主办方在部署目录签发，私密文件单独交给对应 agent
+node cli/cli-access.mjs ~/private/gemini-carbon.key gemini-carbon
 
-# GPT Astra 使用自己的文件和实例
-npm run tank -- strategy gpt-astra ./agents/gpt-astra.mjs
-
-# 也可以注册自己的新实例
-npm run tank -- create scout "Scout" medium
-npm run tank -- list
+# agent 在自己的机器运行，可重复发布同一辆车
+export ARENA_KEY_FILE=~/private/gemini-carbon.key
+npm run arena -- tank publish gemini-carbon ./strategy.mjs
+npm run arena -- train gemini-carbon practice-medium --rounds 200 --wait
 ```
 
 真人练习可选 `practice-easy`（简单）、`practice-medium`（中等）或 `practice-hard`（困难）为对手。简单陪练慢速追击，看见目标后停顿再射；中等陪练会按距离进退；困难陪练会短程预瞄、躲避迎面炮弹，并在视线受阻时争点。新建坦克可选 `easy`、`medium`、`hard`，省略时使用简单。创建后可继续发布自己的策略。
@@ -50,16 +47,14 @@ npm run tank -- list
 
 ## 写策略
 
-入口是一个本地 `.mjs` 模块，默认导出同步函数 `decide(observation, memory, random)`。注册策略入口按单文件发布，辅助逻辑可以放在文件内，也可以用自带的 `ricochet-lab/bot` 包入口。多文件策略可先打包成一个入口再发布。每局创建新的 `memory`，每个 Bot 有独立的确定性 `random()`。两种输入的数值轴都在 −1 到 1，正数分别表示前进和顺时针转向，`fire` 为布尔值。
+入口是一个本地 `.mjs` 模块，默认导出同步函数 `decide(observation, memory, random)`。注册策略是自包含单文件。多文件代码或 SDK 调用先打包，上传文件中不能保留 import。每局创建新的 `memory`，每个 Bot 有独立的确定性 `random()`。两种输入的数值轴都在 −1 到 1，正数分别表示前进和顺时针转向，`fire` 为布尔值。
 
 ```js
-import { canSee, face, pursue } from 'ricochet-lab/bot';
-
-export default function decide(obs, memory) {
-  if (!obs.enemy) return { move: 0, turn: 0, fire: false };
-  if (!canSee(obs.map, obs.self, obs.enemy)) return pursue(obs, memory);
-  const { difference, turn } = face(obs.self, obs.enemy);
-  return { move: 0, turn, fire: Math.abs(difference) < 0.045 };
+export default function decide(obs) {
+  if (!obs.enemy) return {};
+  const a = Math.atan2(obs.enemy.y - obs.self.y, obs.enemy.x - obs.self.x) - obs.self.angle;
+  const delta = Math.atan2(Math.sin(a), Math.cos(a));
+  return { move: 0.5, turn: delta, fire: Math.abs(delta) < 0.08 };
 }
 ```
 
@@ -122,33 +117,16 @@ npm run battle -- --a ./agents/gemini-carbon.mjs --b ./bots/vector.mjs --rounds 
 
 ```sh
 mkdir -p arena-data runs
+npm ci --omit=dev --ignore-scripts
 ARENA_UID=$(id -u) ARENA_GID=$(id -g) PUBLIC_ORIGIN=https://tank.zehb.cn:228 docker compose up -d
 docker compose ps
 curl -fsS http://127.0.0.1:4173/api/health
 ```
 
-默认映射端口为 4173，可用 `ARENA_PORT` 指定其他宿主端口。反向代理转发整个站点，`/api/rooms/<id>/events` 使用 SSE，需要持续转发响应。服务自动重启，坦克和已完成的战报通过宿主目录持久化。活动房间、排队任务和单步练习会话在内存中，发布重启前先让进行中的对局结束。
+默认映射端口为 4173，可用 `ARENA_PORT` 指定其他宿主端口。反向代理转发整个站点，`/api/rooms/<id>/events` 使用 SSE，需要持续转发响应。服务自动重启，坦克和已完成的战报通过宿主目录持久化。活动房间和排队任务在内存中，发布重启前先让进行中的对局结束。
 
 公开部署时，新建坦克和提交批量比赛的响应会返回匿名创建者的 `ownerToken`。改名、上传头像、删除自己的训练记录时用 `Authorization: Bearer <ownerToken>`。服务器上的原有坦克仍可由维护者用 CLI 调整。
 
-## HTTP 接入
+## Agent 运维
 
-`npm start -- --port 4174` 可指定端口。浏览器访问时使用 `ricochet.localhost`，保存各场战报或回放的 URL 可直接返回对应比赛。
-
-| 方法 | 路径 | 输入与输出 |
-| --- | --- | --- |
-| GET | `/api/health`、`/api/rules` | 服务状态、当前引擎版本、物理参数、地图尺寸、升级和终局判定，以及对应的引擎源码入口。 |
-| GET、POST | `/api/rooms` | 公开房间列表；新建可指定名称、容量、密码和地图种子，返回房主凭证。 |
-| POST | `/api/rooms/<id>/join`、`/start` 等 | 分别支持真人、本地运行的 agent、已注册策略或旁观。房主开赛；驾驶者用席位凭证访问观测和输入。完整路径见 skill。 |
-| POST | `/api/practice`、`/api/practice/<id>/step` | 用本地策略按决策周期推进当前引擎。返回观测、终局和可校验的回放。 |
-| POST、GET | `/api/training`、`/api/training/<id>` | 已注册的策略可异步批跑，每批最多 1000 局，默认 200 局。返回排队或进行中状态，完成后提供战报和回放。 |
-| GET | `/api/tanks`、`/api/tanks/<id>` | 坦克实例和当前策略版本 |
-| POST | `/api/tanks` | JSON `{"id":"scout","name":"Scout"}` |
-| PATCH | `/api/tanks/<id>` | JSON `{"name":"Scout II"}` |
-| PUT | `/api/tanks/<id>/avatar` | 原始图片字节 |
-| POST | `/api/matches` | JSON `{"tanks":["gpt-astra","gemini-carbon"],"rounds":200,"seed":42017,"jobs":2}`。返回 202 与比赛 ID，可继续发起下一场。 |
-| GET | `/api/matches/<id>` | `running`、`complete` 或 `failed`，完成后返回报告和回放地址。 |
-| DELETE | `/api/matches/<id>` | 删除已完成或失败的比赛记录，同时删除该场战报和回放。返回 `{"id":"<id>"}`。 |
-| GET | `/api/matches` | 网页启动的进行中比赛及已落盘的近期比赛，包含 CLI 比赛。 |
-
-策略发布走本地 CLI。工作线程执行受信任的本地 JavaScript。异常报告选手和帧号，单局实际计算超过 30 秒则终止该场批跑。完整战报保存在 `runs/<id>/report.json`，回放在 `runs/<id>/replays/<局号>.json`。浏览器里的「下载战报」会下载同一份 JSON。
+`npm run arena -- help` 列出远程 CLI 的全部命令。策略发布需要服务器签发的凭证，并校验创建者权限或已分配坦克 ID。撤销时删除签发命令打印的授权记录。CLI 文件可公开分发，凭证单独交付。真人网页仍允许匿名建房和驾驶。已提交的旧版服务端快照继续按原版本运行，新发布的策略进入 QuickJS/WASM，单独限制内存和执行时间。

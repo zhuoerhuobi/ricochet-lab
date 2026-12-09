@@ -1,9 +1,14 @@
+import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createGame, DECISION_TICKS, ENGINE, fingerprint, IDLE, observe, packAction, step } from '../engine/game.mjs';
 import { pairSeed, randomFrom } from '../engine/maze.mjs';
 
 async function loadBot(entry, round, side, seed) {
+  if (entry.runtime === 'quickjs') {
+    const { hostedBot } = await import('./strategy-runtime.mjs');
+    return hostedBot(await readFile(entry.script, 'utf8'), entry.name, seed);
+  }
   const url = pathToFileURL(entry.script);
   url.searchParams.set('match', round + '-' + side);
   const mod = await import(url);
@@ -16,6 +21,7 @@ async function loadBot(entry, round, side, seed) {
 
 function decision(bot, view) {
   try {
+    if (bot.packed) return bot.packed(view);
     const action = bot.decide(view, bot.memory, bot.random);
     if (!action || typeof action !== 'object' || typeof action.then === 'function') {
       throw new Error('策略需要同步返回 { move, turn, fire }');
@@ -52,6 +58,7 @@ export function advanceRound(sim, humanAction = IDLE) {
 }
 
 export function finishRound({ game, index, seed, rotation, bots, inputs }) {
+  for (const bot of bots) bot.dispose?.();
   const names = bots.map(bot => bot.name);
   const round = {
     id: index + 1, seed, rotation, mapStyle: game.map.style, ticks: game.tick, ...game.outcome, digest: fingerprint(game),

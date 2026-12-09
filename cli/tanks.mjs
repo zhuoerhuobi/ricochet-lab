@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
 import { DATA, ROOT } from './paths.mjs';
 
 export const AVATARS = join(DATA, 'avatars');
@@ -125,17 +124,38 @@ export async function publishStrategy(id, file) {
   await readTank(id);
   const source = resolve(file);
   if (extname(source) !== '.mjs') throw new InputError('策略入口需要是 .mjs 文件');
-  const bytes = await readFile(source);
-  const version = { file: basename(source), sha256: sha256(bytes) };
-  const snapshot = join(STRATEGIES, version.sha256 + '.mjs');
+  return publishBytes(id, await readFile(source), basename(source));
+}
+
+export const STRATEGY_LIMIT = 256 * 1024;
+let validating = 0;
+export async function publishBytes(id, bytes, file = 'strategy.mjs') {
+  const tank = await readTank(id);
+  if (bytes.length > STRATEGY_LIMIT) throw new InputError('策略最大 256 KiB', 413);
+  if (validating >= 2) throw new InputError('正在校验其他策略，请稍后重试', 429);
+  validating++;
+  try {
+    const worker = new Worker(new URL('./validate-strategy.mjs', import.meta.url), {
+      workerData: new TextDecoder('utf-8', { fatal: true }).decode(bytes), execArgv: [],
+      resourceLimits: { maxOldGenerationSizeMb: 64 },
+    });
+    let timer;
+    try {
+      await new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new InputError('策略加载超时')), 5000);
+        worker.once('message', message => message ? reject(new InputError(message)) : resolve());
+        worker.once('error', reject);
+        worker.once('exit', () => reject(new InputError('策略验证线程提前退出')));
+      });
+    } finally { clearTimeout(timer); await worker.terminate(); }
+  } finally { validating--; }
+  const version = { file, sha256: sha256(bytes), runtime: 'quickjs' };
   await mkdir(STRATEGIES, { recursive: true });
-  await atomicWrite(snapshot, bytes);
-  try { await promisify(execFile)(process.execPath, ['--check', snapshot]); }
-  catch (error) { throw new InputError(error.stderr?.trim() || '策略语法检查失败'); }
+  await atomicWrite(join(STRATEGIES, version.sha256 + '.mjs'), bytes);
   const dir = directoryFor(id);
   await mkdir(dir, { recursive: true });
   await atomicWrite(join(dir, 'strategy.json'), JSON.stringify(version));
-  return publicTank(await readTank(id));
+  return publicTank({ ...tank, strategy: version });
 }
 
 export async function setAvatar(id, bytes) {

@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "description": "折线竞技场 · 可复现的迷宫坦克脚本对战",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "exports": {
     "./bot": "./bots/sdk.mjs",
     "./baselines/ember": "./bots/ember.mjs",
@@ -13,6 +15,12 @@
   "scripts": {
     "battle": "node cli/battle.mjs",
     "tank": "node cli/tank.mjs",
-    "start": "node cli/serve.mjs"
+    "start": "node cli/serve.mjs",
+    "arena": "node skills/ricochet-arena/scripts/arena.mjs"
+  },
+  "dependencies": {
+    "acorn": "8.19.0",
+    "acorn-walk": "8.3.5",
+    "quickjs-emscripten": "0.32.0"
   }
 }

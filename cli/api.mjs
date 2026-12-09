@@ -7,9 +7,9 @@ import { prepareBatch, runPrepared } from './battle.mjs';
 import { findLive, launchLive, liveInput, liveJobs, streamLive } from './live.mjs';
 import { ownerSigner, requireOwner } from './ownership.mjs';
 import { RUNS } from './paths.mjs';
-import { practiceApi } from './practice.mjs';
+import { requireTankAccess, requireCli } from './cli-access.mjs';
 import { roomsApi } from './rooms.mjs';
-import { AVATAR_LIMIT, InputError, createTank, listTanks, publicTank, readTank, renameTank, setAvatar } from './tanks.mjs';
+import { AVATAR_LIMIT, STRATEGY_LIMIT, publishBytes, InputError, createTank, listTanks, publicTank, readTank, renameTank, setAvatar } from './tanks.mjs';
 
 const active = new Map();
 const failures = new Map();
@@ -155,27 +155,34 @@ export async function api(request, response, parts, { publicServer = Boolean(pub
     if (origin && origin !== publicOrigin && origin !== 'http://' + host && origin !== 'https://' + host) {
       throw new InputError('请从竞技场页面发起请求', 403);
     }
+    if (request.headers['x-arena-key']) await requireCli(request);
     if (rest.length) throw new InputError('接口不存在', 404);
     if (resource === 'access' && !id && method === 'GET') return send(response, 200, { publicServer });
     if (resource === 'health' && !id && method === 'GET') return send(response, 200, { status: 'ok', engine: ENGINE });
     if (resource === 'rules' && !id && method === 'GET') return send(response, 200, describeRules());
     if (resource === 'rooms') return await roomsApi(request, response, parts, { readJson, send });
-    if (resource === 'practice') return await practiceApi(request, response, parts, { readJson, send });
+    if (resource === 'practice') throw new InputError('请用 CLI 提交策略后训练', 410);
     if (resource === 'tanks') {
       if (!id && method === 'GET') return send(response, 200, await listTanks());
       if (!id && method === 'POST') {
         const body = await readJson(request);
-        const sign = publicServer ? await ownerSigner() : null;
+        const sign = (publicServer || request.headers['x-arena-key']) ? await ownerSigner() : null;
         const tank = await createTank(body.id, body.name, body.difficulty);
         return send(response, 201, sign ? { ...tank, ownerToken: sign('tanks', tank.id) } : tank);
       }
       if (id && !action && method === 'GET') return send(response, 200, publicTank(await readTank(id)));
       if (id && !action && method === 'PATCH') {
-        if (publicServer) await requireOwner(request, 'tanks', id);
+        if (request.headers['x-arena-key']) await requireTankAccess(request, id);
+        else if (publicServer) await requireOwner(request, 'tanks', id);
         return send(response, 200, await renameTank(id, (await readJson(request)).name));
       }
+      if (id && action === 'strategy' && method === 'PUT') {
+        await requireTankAccess(request, id);
+        return send(response, 200, await publishBytes(id, await readBody(request, STRATEGY_LIMIT)));
+      }
       if (id && action === 'avatar' && method === 'PUT') {
-        if (publicServer) await requireOwner(request, 'tanks', id);
+        if (request.headers['x-arena-key']) await requireTankAccess(request, id);
+        else if (publicServer) await requireOwner(request, 'tanks', id);
         return send(response, 200, await setAvatar(id, await readBody(request, AVATAR_LIMIT)));
       }
     }
@@ -183,7 +190,7 @@ export async function api(request, response, parts, { publicServer = Boolean(pub
       if (!id && method === 'GET') return send(response, 200, await matches());
       if (!id && method === 'POST') {
         const body = await readJson(request);
-        const sign = publicServer ? await ownerSigner() : null;
+        const sign = (publicServer || request.headers['x-arena-key']) ? await ownerSigner() : null;
         const training = await launch(body);
         return send(response, 202, sign ? { ...training, ownerToken: sign('training', training.id) } : training);
       }

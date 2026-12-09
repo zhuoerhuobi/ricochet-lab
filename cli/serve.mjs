@@ -32,7 +32,7 @@ const server = createServer(async (request, response) => {
     }
     if (parts[0] === 'api') return await api(request, response, parts.slice(1), { publicServer: !loopback || Boolean(process.env.PUBLIC_ORIGIN) });
     if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405, { Allow: 'GET, HEAD' }).end(); return; }
-    if (parts[0] === 'skills' && pathname !== '/skills/ricochet-arena/SKILL.md') {
+    if (parts[0] === 'skills' && !['/skills/ricochet-arena/SKILL.md', '/skills/ricochet-arena/scripts/arena.mjs'].includes(pathname)) {
       response.writeHead(404).end(); return;
     }
     if (!parts.length) parts.push(url.searchParams.has('run') || url.searchParams.has('view') ? 'index.html' : 'rooms.html');

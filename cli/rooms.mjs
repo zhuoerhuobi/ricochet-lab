@@ -1,9 +1,10 @@
+import { requireTankAccess } from './cli-access.mjs';
 import { Worker } from 'node:worker_threads';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
-import { ENGINE, MAX_PLAYERS, MIN_PLAYERS, observe, packAction, RULES } from '../engine/game.mjs';
+import { ENGINE, MAX_PLAYERS, MIN_PLAYERS, packAction } from '../engine/game.mjs';
 import { makeReport, publishReport } from './battle.mjs';
 import { RUNS } from './paths.mjs';
 import { InputError, readTank } from './tanks.mjs';
@@ -83,10 +84,11 @@ function changed(room) {
   emit(room, 'room', publicRoom(room));
 }
 
-async function joinRoom(room, token, body) {
+async function joinRoom(room, token, body, request) {
   const { kind = 'human', tankId = null, password = '' } = body;
-  if (!['human', 'agent', 'bot', 'spectator'].includes(kind)) throw new InputError('席位类型无效');
-  if (kind === 'bot') requireHost(room, token);
+  if (!['human', 'bot', 'spectator'].includes(kind)) throw new InputError('席位类型无效');
+  const entrant = kind === 'bot' && token !== room.hostToken;
+  if (entrant) await requireTankAccess(request, tankId);
   if (!allowedToWatch(room, token) && (typeof password !== 'string' ||
     !timingSafeEqual(room.password, passwordHash(room.id, password)))) throw new InputError('房间密码不正确', 403);
   if (kind === 'spectator') return { room: publicRoom(room), seatId: null, seatToken: room.spectatorToken };
@@ -94,12 +96,13 @@ async function joinRoom(room, token, body) {
   if (kind === 'bot' && !tankId) throw new InputError('请选择陪练坦克');
   const tank = tankId == null ? null : await readTank(tankId);
   const seat = {
-    id: randomUUID(), token: kind === 'bot' ? null : newToken(), sequence: -1,
-    name: title(body.name, tank?.name ?? (kind === 'agent' ? '远程车手' : '匿名车手')),
+    id: randomUUID(), token: kind === 'bot' && !entrant ? null : newToken(), sequence: -1,
+    name: title(body.name, tank?.name ?? '匿名车手'),
     kind, tankId, avatar: tank?.avatar ?? null,
     strategy: kind === 'bot' ? { ...tank.strategy, script: tank.script } : null,
   };
   requireWaiting(room); // A host may have started while the tank profile was loading.
+  if (!rooms.has(room.id)) throw new InputError('房间已关闭', 404);
   if (room.seats.length >= room.capacity) throw new InputError('房间已满', 409);
   room.seats.push(seat);
   changed(room);
@@ -173,9 +176,16 @@ async function saveRound(room, startedAt, result, elapsedMs) {
   } finally { await rm(draft, { recursive: true, force: true }); }
 }
 
-function startRoom(room) {
+async function startRoom(room) {
   requireWaiting(room);
   if (room.seats.length < MIN_PLAYERS) throw new InputError('至少需要两辆坦克才能开赛', 409);
+  const seats = [...room.seats];
+  const versions = await Promise.all(seats.map(seat => seat.kind === 'bot' ? readTank(seat.tankId) : null));
+  requireWaiting(room);
+  if (!rooms.has(room.id) || seats.length !== room.seats.length || seats.some((seat, i) => seat !== room.seats[i])) {
+    throw new InputError('席位已变化，请重新开赛', 409);
+  }
+  versions.forEach((tank, side) => { if (tank) seats[side].strategy = { ...tank.strategy, script: tank.script }; });
   let inUse = 0;
   for (const other of rooms.values()) if (other.worker) inUse++;
   if (inUse >= workerLimit) throw new InputError('对战服务器已满，请稍后开赛', 429);
@@ -241,19 +251,14 @@ export async function roomsApi(request, response, parts, { send, readJson }) {
     const streamToken = token ?? new URL(request.url, 'http://localhost').searchParams.get('token');
     return stream(room, response, streamToken);
   }
-  if (action === 'observation' && method === 'GET') {
-    const side = requireDriver(room, token);
-    if (!room.frame) throw new InputError('等待比赛开始', 409);
-    const view = observe({ ...room.frame, map: room.map, rules: RULES, engine: ENGINE })[side];
-    return send(response, 200, view);
-  }
   if (method !== 'POST') throw new InputError('接口不存在', 404);
   const body = request.headers['transfer-encoding'] || Number(request.headers['content-length']) ? await readJson(request) : {};
   // Reading a request can yield while another request closes this room.
   if (!rooms.has(id)) throw new InputError('房间已关闭', 404);
-  if (action === 'join') return send(response, 201, await joinRoom(room, token, body));
+  if (action === 'join') return send(response, 201, await joinRoom(room, token, body, request));
   if (action === 'input') {
     const side = requireDriver(room, token);
+    if (room.seats[side].kind !== 'human') throw new InputError('策略席由服务器驾驶', 403);
     if (room.status !== 'running' || room.frame.outcome) throw new InputError('比赛未在进行中', 409);
     if (!Number.isSafeInteger(body.sequence) || body.sequence < 0) throw new InputError('sequence 需要是非负安全整数');
     const seat = room.seats[side], accepted = body.sequence > seat.sequence;
@@ -266,7 +271,7 @@ export async function roomsApi(request, response, parts, { send, readJson }) {
   if (action === 'leave') leaveRoom(room, token, body);
   else {
     requireHost(room, token);
-    if (action === 'start') startRoom(room);
+    if (action === 'start') await startRoom(room);
     else if (action === 'close') {
       if (room.status !== 'waiting' && !terminal(room)) throw new InputError('请等待本局结束', 409);
       closeRoom(room);

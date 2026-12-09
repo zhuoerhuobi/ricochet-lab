@@ -12,7 +12,7 @@ const statuses = {
   failed: '比赛中断',
   closed: '房间已关闭',
 };
-const kinds = { human: '玩家', agent: '远程 Agent', bot: 'AI' };
+const kinds = { human: '玩家', bot: 'AI' };
 const roomLink = (value) => '/rooms.html?room=' + encodeURIComponent(value);
 const storageKey = (value) => 'ricochet.room.' + value;
 let room,

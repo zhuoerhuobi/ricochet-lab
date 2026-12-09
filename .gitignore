@@ -1,3 +1,5 @@
 /runs/
 /arena-data/
 .DS_Store
+
+/node_modules/
