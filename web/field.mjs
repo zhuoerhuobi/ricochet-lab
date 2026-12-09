@@ -1,10 +1,15 @@
 import { centerOf, randomFrom } from '../engine/maze.mjs';
 import { HZ, radians, RULES } from '../engine/game.mjs';
 
-export const COLORS = ['#ff955e', '#79dac4'];
+export const COLORS = ['#ff955e', '#79dac4', '#d5aff7', '#f3d77a', '#81bcfb', '#f894b3'];
+export const slotLabel = id => String.fromCharCode(65 + id);
 const palettes = [
   { light: '#ffcc96', paint: '#e1824e', shade: '#9f4f2d', rim: '#ffc593' },
   { light: '#beffdc', paint: '#66b9a6', shade: '#376e65', rim: '#a4f3d9' },
+  { light: '#f1ddff', paint: '#b28bd6', shade: '#654688', rim: '#e3c6fb' },
+  { light: '#fff0b0', paint: '#cdb456', shade: '#7b6b32', rim: '#ffe18c' },
+  { light: '#c4e4ff', paint: '#679ed5', shade: '#3b5e89', rim: '#a8d4ff' },
+  { light: '#ffd5e5', paint: '#d67398', shade: '#884260', rim: '#ffaac9' },
 ];
 const PAD = 22, TAU = Math.PI * 2;
 
@@ -109,7 +114,7 @@ function tankArt(ctx, tank, fraction) {
     ctx.beginPath(); ctx.arc(0, 0, 17, 3.49, 4.25); ctx.stroke();
     ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#14221de6'; ctx.fillRect(-6, -26, 12, 10);
-    ctx.fillStyle = color; ctx.fillText(tank.id ? 'B' : 'A', 0, -21);
+    ctx.fillStyle = color; ctx.fillText(slotLabel(tank.id), 0, -21);
   } else ctx.globalAlpha = 0.57;
   ctx.rotate(radians(tank.heading - tank.headingDelta * fraction));
   ctx.fillStyle = '#0b1512a8'; ctx.fillRect(-11, -8, 24, 20);

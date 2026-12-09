@@ -1,0 +1,89 @@
+.arena-page { padding-bottom: 45px; }
+.arena-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 28px 0 22px;
+}
+.arena-heading h1 { margin: 0; font: 750 clamp(33px, 4vw, 53px)/1.18 var(--sans); }
+.arena-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 355px); gap: 23px; }
+.arena-section-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; }
+.arena-section-top > span, .arena-status { color: var(--muted); font-size: 12px; }
+.arena-status:empty { display: none; }
+.arena-side { align-content: start; }
+.arena-panel, .tank-card, #create-tank {
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  padding: 15px;
+}
+.tank-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.tank-card { min-width: 0; display: grid; gap: 12px; }
+.tank-card.selected { border-color: #886448; }
+.tank-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.tank-top strong { font: 600 24px/1.1 Barlow, var(--sans); overflow-wrap: anywhere; }
+.tank-id, .tank-strategy { color: var(--muted); font: 11px/1.4 var(--mono); overflow-wrap: anywhere; }
+.tank-strategy { color: #a7c5b6; }
+.tank-avatar { width: 46px; height: 46px; --team: var(--mint); }
+.pick-tank { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.pick-tank input { accent-color: var(--orange); }
+.name-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; }
+.arena-page label { min-width: 0; color: var(--muted); font-size: 12px; }
+.arena-page input:not([type='checkbox']):not([type='file']) {
+  display: block;
+  width: 100%;
+  margin: 3px 0 0;
+  padding: 6px 8px;
+  background: #121a17;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  color: var(--ink);
+}
+.arena-button, .upload-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 31px;
+  padding: 5px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: #202b24;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.arena-button:hover, .upload-action:hover { border-color: var(--mint); }
+.upload-line { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 11px; flex-wrap: wrap; }
+.upload-line input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.upload-line input:focus-visible + label { outline: 2px solid var(--mint); outline-offset: 3px; }
+.tank-card .arena-status { margin: 0; }
+#create-details { position: relative; }
+#create-details summary { cursor: pointer; color: var(--mint); font-size: 12px; }
+#create-tank { display: grid; gap: 9px; position: absolute; z-index: 1; right: 0; width: 225px; margin-top: 7px; }
+.selected-tanks { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 0 12px; }
+.selected-tanks span { background: #29382e; padding: 2px 7px; border-radius: 4px; font-size: 12px; overflow-wrap: anywhere; }
+.match-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#launch {
+  width: 100%;
+  margin-top: 11px;
+  padding: 7px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--orange);
+  color: #291d16;
+  font-weight: 700;
+}
+.matches { display: grid; gap: 8px; margin-top: 10px; max-height: 530px; overflow: auto; }
+.match-item { display: grid; gap: 6px; border-top: 1px solid var(--edge); padding-top: 8px; }
+.match-item strong { overflow-wrap: anywhere; }
+.match-meta, .match-error { color: var(--muted); font-size: 11px; }
+.match-error { color: var(--orange); overflow-wrap: anywhere; }
+.match-actions { display: flex; gap: 13px; font-size: 12px; color: var(--mint); }
+.match-actions a:hover, .text-button:hover { text-decoration: underline; }
+.text-button { padding: 3px; border: 0; background: transparent; color: var(--mint); font-size: 12px; }
+@media (max-width: 860px) { .arena-layout { grid-template-columns: 1fr; } }
+@media (max-width: 540px) {
+  .tank-list { grid-template-columns: 1fr; }
+  .arena-heading { padding: 20px 0 13px; }
+}

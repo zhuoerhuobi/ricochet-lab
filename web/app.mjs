@@ -1,6 +1,6 @@
-import { ENGINE, HZ, radians } from '../engine/game.mjs';
+import { HZ, radians } from '../engine/game.mjs';
 import { Replay } from '../engine/replay.mjs';
-import { COLORS, Field } from './field.mjs';
+import { COLORS, Field, slotLabel } from './field.mjs';
 
 const $ = id => document.getElementById(id);
 const element = (tag, className, text) => {
@@ -58,16 +58,18 @@ function showView(next) {
 
 function fillReport() {
   const { bots, summary, count } = report;
-  $('title-a').textContent = $('score-a').textContent = $('table-a').textContent = bots[0].name;
-  $('title-b').textContent = $('score-b').textContent = $('table-b').textContent = bots[1].name;
+  $('series-mode').textContent = bots.length === 2 ? '1V1' : 'FFA';
+  if (bots.length === 2) $('series-title').append(element('span', '', bots[0].name), element('em', '', 'vs'), element('span', '', bots[1].name));
+  else $('series-title').textContent = bots.length + ' 人迷宫混战';
   $('series-count').textContent = count + ' 局';
   $('series-seed').textContent = 'SEED ' + report.seed;
   $('download').href = base + '/report.json';
-  $('wins-a').textContent = summary.wins[0]; $('wins-b').textContent = summary.wins[1];
   $('draws').textContent = '平局 ' + summary.draws;
-  [...$('win-bar').children].forEach((bar, i) => {
-    const value = [summary.wins[0], summary.draws, summary.wins[1]][i];
-    bar.style.flex = value; bar.hidden = value === 0;
+  [...summary.wins, summary.draws].forEach((value, i) => {
+    if (!value) return;
+    const bar = element('i');
+    bar.style.flex = value; bar.style.background = COLORS[i] ?? '#6c786e';
+    $('win-bar').append(bar);
   });
   $('report-date').textContent = new Date(report.startedAt).toLocaleDateString('zh-CN');
   for (const [title, value] of [
@@ -88,6 +90,7 @@ function fillReport() {
   }
   for (const [label, values] of [
     ['胜率', summary.wins.map(n => (n / count * 100).toFixed(1) + '%')],
+    ...(report.engine === '1.0' ? [] : [['击毁对手', summary.totals.map(v => number.format(v.kills))]]),
     ['开火总数', summary.totals.map(v => number.format(v.shots))],
     ['弹墙次数', summary.totals.map(v => number.format(v.bounces))],
     ['自伤出局', summary.totals.map(v => number.format(v.selfHits))],
@@ -97,19 +100,39 @@ function fillReport() {
     row.append(element('td', '', label), ...values.map(v => element('td', '', v)));
     $('compare').append(row);
   }
+  $('scoreline').classList.toggle('many', bots.length > 2);
+  $('telemetry').classList.toggle('many', bots.length > 2);
   bots.forEach((bot, side) => {
+    const color = COLORS[side];
+    const score = element('div', 'seat-score');
+    score.style.setProperty('--team', color);
+    const scoreName = element('span', '', bot.name);
+    scoreName.title = bot.name;
+    score.append(element('b', '', summary.wins[side]), scoreName);
+    $('scoreline').append(score);
+    const header = element('th', '', bot.name);
+    header.style.color = color;
+    $('compare-header').append(header);
     const panel = element('div', 'pilot'), text = element('div'), data = element('div', 'pilot-data');
-    panel.style.setProperty('--team', COLORS[side]);
+    panel.style.setProperty('--team', color);
+    panel.id = 'pilot-' + side;
     const shots = element('b', '', '0'), bounces = element('b', '', '0');
     shots.id = 'shots-' + side; bounces.id = 'bounces-' + side;
-    text.append(element('strong', '', bot.name), element('small', '', bot.file));
+    const metadata = bot.id ? bot.id + ' · ' + bot.sha256.slice(0, 7) : bot.file;
+    text.append(element('strong', '', bot.name), element('small', '', metadata));
+    if (bot.id) text.title = bot.file + ' · ' + bot.sha256;
     data.append('开火 ', shots, element('br'), '反弹 ', bounces);
-    panel.append(element('span', 'insignia', side ? 'B' : 'A'), text, data);
+    const badge = element('span', 'insignia', slotLabel(side));
+    if (bot.avatar) {
+      const image = element('img');
+      image.src = bot.avatar; image.alt = ''; badge.append(image);
+    }
+    panel.append(badge, text, data);
     $('telemetry').append(panel);
     $('filter').add(new Option(bot.name + ' 胜', String(side)));
   });
   $('filter').add(new Option('平局', 'draw'));
-  $('engine-state').textContent = '引擎 v' + ENGINE;
+  $('engine-state').textContent = '引擎 v' + report.engine;
 }
 
 function renderList() {
@@ -174,7 +197,7 @@ function updateControls() {
     $('duration').textContent = stamp(record.ticks);
     $('timeline').max = record.ticks;
     $('round-meta').textContent = view === 'report' ? 'ENGINE ' + report.engine + '  /  ' + report.jobs + ' 个工作线程'
-      : 'MAP ' + record.seed + '  /  ' + (record.swapped ? '换边局' : '首发局') + '  /  校验 ' + record.digest;
+      : 'MAP ' + record.seed + '  /  座位轮换 ' + (record.rotation ?? Number(record.swapped)) + '  /  校验 ' + record.digest;
   }
   const time = stamp(game.tick);
   if ($('position').textContent !== time) $('position').textContent = time;
@@ -185,6 +208,7 @@ function updateControls() {
     const shots = $('shots-' + tank.id), bounces = $('bounces-' + tank.id);
     if (shots.textContent !== String(tank.shots)) shots.textContent = tank.shots;
     if (bounces.textContent !== String(tank.bounces)) bounces.textContent = tank.bounces;
+    $('pilot-' + tank.id).classList.toggle('eliminated', !tank.alive);
   }
   displayed.replay = replay; displayed.tick = game.tick; displayed.playing = playing; displayed.view = view;
 }

@@ -1,18 +1,19 @@
-import { createGame, ENGINE, fingerprint, HZ, step } from './game.mjs';
+import { createGame, ENGINE, LEGACY_ENGINE, fingerprint, HZ, step } from './game.mjs';
 
 function copyState(game) {
   return {
     tick: game.tick, serial: game.serial, outcome: game.outcome,
     tanks: game.tanks.map(t => ({ ...t })), bullets: game.bullets.map(b => ({ ...b })),
+    eliminations: [...game.eliminations],
   };
 }
 
 export class Replay {
   constructor(record) {
-    if (record.engine !== ENGINE) throw new Error('此回放需要引擎 ' + record.engine);
+    if (![ENGINE, LEGACY_ENGINE].includes(record.engine)) throw new Error('此回放需要引擎 ' + record.engine);
     if (!record.inputs?.length || record.inputs[0][0] !== 0) throw new Error('缺少起始动作');
     this.record = record;
-    this.game = createGame(record.seed, record.swapped);
+    this.game = createGame(record.seed, record.rotation ?? Number(record.swapped), record.bots?.length ?? 2, record.engine);
     this.cursor = 0;
     this.checkpoints = [{ state: copyState(this.game), cursor: 0 }];
     this.events = [];
@@ -33,8 +34,7 @@ export class Replay {
   next() {
     const { inputs } = this.record;
     while (this.cursor + 1 < inputs.length && inputs[this.cursor + 1][0] <= this.game.tick) this.cursor++;
-    const [, a, b] = inputs[this.cursor];
-    step(this.game, a, b);
+    step(this.game, inputs[this.cursor].slice(1));
   }
 
   seek(position) {

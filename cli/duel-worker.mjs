@@ -5,13 +5,13 @@ import { pathToFileURL } from 'node:url';
 import { createGame, DECISION_TICKS, ENGINE, fingerprint, IDLE, observe, packAction, step } from '../engine/game.mjs';
 import { pairSeed, randomFrom } from '../engine/maze.mjs';
 
-async function loadBot(file, round, side, seed) {
-  const url = pathToFileURL(file);
+async function loadBot(entry, round, side, seed) {
+  const url = pathToFileURL(entry.script);
   url.searchParams.set('match', round + '-' + side);
   const mod = await import(url);
-  if (typeof mod.default !== 'function') throw new Error(basename(file) + ' 需要默认导出同步策略函数');
+  if (typeof mod.default !== 'function') throw new Error(entry.file + ' 需要默认导出同步策略函数');
   return {
-    decide: mod.default, name: typeof mod.name === 'string' && mod.name.trim() ? mod.name : basename(file),
+    decide: mod.default, name: entry.name ?? (typeof mod.name === 'string' && mod.name.trim() ? mod.name : basename(entry.script)),
     memory: Object.create(null), random: randomFrom(seed),
   };
 }
@@ -29,25 +29,27 @@ function decision(bot, view) {
 }
 
 async function duel(index) {
-  const { seed: baseSeed, scripts, directory } = workerData;
-  const seed = pairSeed(baseSeed, Math.floor(index / 2)), swapped = index % 2 === 1;
-  const game = createGame(seed, swapped);
-  const bots = await Promise.all(scripts.map((file, side) => loadBot(file, index, side, seed ^ (side ? 0x51a2 : 0xb46d))));
+  const { seed: baseSeed, roster, directory } = workerData;
+  const players = roster.length;
+  const seed = pairSeed(baseSeed, Math.floor(index / players)), rotation = index % players;
+  const game = createGame(seed, rotation, players);
+  const bots = await Promise.all(roster.map((entry, side) => loadBot(entry, index, side, seed ^ pairSeed(0xb46d, side))));
   const inputs = [];
-  let a = IDLE, b = IDLE;
+  let actions = bots.map(() => IDLE);
   while (!game.outcome) {
     if (game.tick % DECISION_TICKS === 0) {
       const views = observe(game);
-      const nextA = decision(bots[0], views[0]), nextB = decision(bots[1], views[1]);
-      if (!inputs.length || nextA !== a || nextB !== b) inputs.push([game.tick, nextA, nextB]);
-      a = nextA; b = nextB;
+      const next = bots.map((bot, side) => views[side].self.alive ? decision(bot, views[side]) : IDLE);
+      if (!inputs.length || next.some((action, side) => action !== actions[side])) inputs.push([game.tick, ...next]);
+      actions = next;
     }
-    step(game, a, b);
+    step(game, actions);
   }
   const names = bots.map(bot => bot.name);
   const round = {
-    id: index + 1, seed, swapped, ticks: game.tick, ...game.outcome, digest: fingerprint(game),
-    stats: game.tanks.map(t => ({ shots: t.shots, bounces: t.bounces, selfHits: t.selfHits, distance: Math.round(t.distance) })),
+    id: index + 1, seed, rotation, ticks: game.tick, ...game.outcome, digest: fingerprint(game),
+    eliminations: game.eliminations,
+    stats: game.tanks.map(t => ({ shots: t.shots, bounces: t.bounces, selfHits: t.selfHits, kills: t.kills, distance: Math.round(t.distance) })),
   };
   const replay = { engine: ENGINE, ...round, bots: names, inputs };
   await writeFile(join(directory, 'replays', round.id + '.json'), JSON.stringify(replay));

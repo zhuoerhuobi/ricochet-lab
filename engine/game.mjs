@@ -1,7 +1,8 @@
 import { cellAt, centerOf, createMaze } from './maze.mjs';
 import { circleHit, wallHit } from './geometry.mjs';
 
-export const ENGINE = '1.0';
+export const LEGACY_ENGINE = '1.0';
+export const ENGINE = '2.0';
 export const HZ = 60;
 export const DECISION_TICKS = 4;
 export const RULES = Object.freeze({
@@ -17,6 +18,7 @@ const turnStep = RULES.turnSpeed * HEADINGS / (TWO_PI * HZ);
 const sin = Float64Array.from({ length: HEADINGS }, (_, i) => Math.round(Math.sin(i * TWO_PI / HEADINGS) * 1e7) / 1e7);
 const cosine = heading => sin[(heading + HEADINGS / 4) & (HEADINGS - 1)];
 const snap = value => Math.round(value * 4096) / 4096;
+const mapBins = new WeakMap();
 export const radians = heading => heading * TWO_PI / HEADINGS;
 
 // One integer preserves the exact input used by physics, including analog steering.
@@ -27,28 +29,35 @@ export function packAction(action) {
 export const IDLE = packAction({});
 
 function wallBins(map) {
+  const cached = mapBins.get(map);
+  if (cached) return cached;
   // Per-tick motion is under 5 units. Padding covers a tank radius and separation.
   const pad = RULES.tankRadius * 2;
-  return map.links.map((_, id) => {
+  const bins = map.links.map((_, id) => {
     const { x, y } = centerOf(map, id), half = map.cell / 2 + pad;
     return map.walls.filter(w => w.x1 <= x + half && w.x2 >= x - half && w.y1 <= y + half && w.y2 >= y - half);
   });
+  mapBins.set(map, bins);
+  return bins;
 }
 
-export function createGame(seed, swapped = false) {
-  const map = createMaze(seed);
-  const starts = map.spawns.map(cell => centerOf(map, cell));
-  if (swapped) starts.reverse();
+export function createGame(seed, rotation = 0, players = 2, engine = ENGINE) {
+  const map = createMaze(seed, players);
+  const starts = map.spawns.map((_, seat) => centerOf(map, map.spawns[(seat + Number(rotation)) % players]));
   const tanks = starts.map((p, id) => {
-    const enemy = starts[1 - id];
+    const enemy = starts.reduce((closest, other) => {
+      if (other === p) return closest;
+      return !closest || Math.hypot(other.x - p.x, other.y - p.y) < Math.hypot(closest.x - p.x, closest.y - p.y)
+        ? other : closest;
+    }, null);
     const a = Math.atan2(enemy.y - p.y, enemy.x - p.x);
     return {
       id, x: p.x, y: p.y, heading: Math.round(a * HEADINGS / TWO_PI) & (HEADINGS - 1),
       speed: 0, vx: 0, vy: 0, headingDelta: 0, cooldown: 0, alive: true,
-      shots: 0, bounces: 0, selfHits: 0, distance: 0,
+      shots: 0, bounces: 0, selfHits: 0, kills: 0, distance: 0,
     };
   });
-  return { map, bins: wallBins(map), tanks, bullets: [], tick: 0, serial: 0, outcome: null, events: [] };
+  return { engine, map, bins: wallBins(map), tanks, bullets: [], tick: 0, serial: 0, outcome: null, events: [], eliminations: [] };
 }
 
 function resolveWalls(game, tank) {
@@ -86,8 +95,7 @@ function move(game, tank, input) {
   if (tank.cooldown > 0) tank.cooldown--;
 }
 
-function separateTanks(game) {
-  const [a, b] = game.tanks;
+function separatePair(game, a, b) {
   for (let i = 0; i < 3; i++) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const distance = Math.hypot(dx, dy);
@@ -124,6 +132,7 @@ function advanceBullet(game, shot, hits) {
     const wall = wallHit(walls, shot.x, shot.y, dx, dy, RULES.bulletRadius);
     let target = null, fraction = Infinity;
     for (const tank of game.tanks) {
+      if (!tank.alive) continue;
       if (tank.id === shot.owner && !shot.armed) continue;
       // Existing projectiles and tanks traverse this interval together.
       const tx = shot.age > 0 ? tank.vx * remaining : 0;
@@ -158,21 +167,23 @@ function advanceBullet(game, shot, hits) {
   return ++shot.age < RULES.bulletLifeTicks;
 }
 
-export function step(game, a, b) {
+export function step(game, actions, legacySecond) {
   if (game.outcome) return;
+  if (typeof actions === 'number') actions = [actions, legacySecond];
   game.events.length = 0;
-  const [first, second] = game.tanks;
-  const ax = first.x, ay = first.y, bx = second.x, by = second.y;
-  move(game, first, a); move(game, second, b);
-  separateTanks(game);
-  for (const tank of game.tanks) {
+  const alive = game.tanks.filter(tank => tank.alive);
+  const previous = alive.map(({ x, y }) => ({ x, y }));
+  alive.forEach(tank => move(game, tank, actions[tank.id] ?? IDLE));
+  for (let a = 0; a < alive.length; a++) {
+    for (let b = a + 1; b < alive.length; b++) separatePair(game, alive[a], alive[b]);
+  }
+  alive.forEach((tank, i) => {
     tank.x = snap(tank.x); tank.y = snap(tank.y);
-    const dx = tank.x - (tank.id === 0 ? ax : bx), dy = tank.y - (tank.id === 0 ? ay : by);
+    const dx = tank.x - previous[i].x, dy = tank.y - previous[i].y;
     tank.vx = dx * HZ; tank.vy = dy * HZ;
     tank.distance += Math.hypot(dx, dy);
-  }
-  if (a & 65536) fire(game, first);
-  if (b & 65536) fire(game, second);
+  });
+  for (const tank of alive) if (actions[tank.id] & 65536) fire(game, tank);
   const hits = [];
   let keep = 0;
   for (const shot of game.bullets) {
@@ -182,29 +193,49 @@ export function step(game, a, b) {
   game.tick++;
   if (hits.length) {
     hits.sort((u, v) => u.time - v.time);
+    let lastReason;
     for (const hit of hits) {
       const victim = game.tanks[hit.target];
       if (!victim.alive) continue;
       victim.alive = false;
-      if (hit.owner === hit.target) victim.selfHits++;
+      const self = hit.owner === hit.target;
+      if (self) victim.selfHits++;
+      else game.tanks[hit.owner].kills++;
+      lastReason = self ? 'self' : hit.bounces ? 'ricochet' : 'direct';
+      game.eliminations.push(Object.freeze({ tick: game.tick, target: hit.target, owner: hit.owner, reason: lastReason }));
     }
-    const winner = first.alive ? 0 : second.alive ? 1 : null;
-    const hit = hits[0];
-    const reason = winner === null ? 'mutual' : hit.owner === hit.target ? 'self' : hit.bounces ? 'ricochet' : 'direct';
-    game.outcome = { winner, reason };
-  } else if (game.tick >= RULES.tickLimit) {
+    const survivors = alive.filter(tank => tank.alive);
+    if (survivors.length <= 1) {
+      game.outcome = survivors.length ? { winner: survivors[0].id, reason: lastReason } : { winner: null, reason: 'mutual' };
+    }
+  }
+  if (!game.outcome && game.tick >= RULES.tickLimit) {
     game.outcome = { winner: null, reason: 'timeout' };
   }
 }
 
 export function observe(game) {
-  const tanks = game.tanks.map(t => Object.freeze({
-    id: t.id, x: t.x, y: t.y, vx: t.vx, vy: t.vy, angle: radians(t.heading), cooldown: t.cooldown,
-  }));
+  const tanks = Object.freeze(game.tanks.map(t => Object.freeze({ ...t, angle: radians(t.heading) })));
   const bullets = Object.freeze(game.bullets.map(b => Object.freeze({ ...b })));
-  return tanks.map((self, id) => Object.freeze({
-    tick: game.tick, map: game.map, rules: RULES, self, enemy: tanks[1 - id], bullets,
-  }));
+  const eliminations = Object.freeze([...game.eliminations]);
+  const outcome = game.outcome && Object.freeze({ ...game.outcome });
+  return tanks.map(self => {
+    const opponents = tanks.filter(tank => tank.alive && tank.id !== self.id);
+    opponents.sort((a, b) => Math.hypot(a.x - self.x, a.y - self.y) - Math.hypot(b.x - self.x, b.y - self.y));
+    return Object.freeze({
+      tick: game.tick, serial: game.serial, map: game.map, rules: RULES, self, enemy: opponents[0] ?? null,
+      enemies: Object.freeze(opponents), tanks, bullets, eliminations, outcome,
+    });
+  });
+}
+
+// Bots can branch from the same observation using the real movement and ballistics.
+export function forkGame({ map, tanks, bullets, tick, serial, outcome, eliminations }) {
+  return {
+    engine: ENGINE, map, bins: wallBins(map), tanks: tanks.map(tank => ({ ...tank })),
+    bullets: bullets.map(bullet => ({ ...bullet })), tick, serial,
+    outcome, events: [], eliminations: [...eliminations],
+  };
 }
 
 // A stable digest covers the final simulation state, not only who won the game.
@@ -212,6 +243,7 @@ export function fingerprint(game) {
   const fields = [game.tick, game.serial, game.outcome];
   for (const t of game.tanks) fields.push(t.x, t.y, t.heading, t.speed, t.cooldown, t.alive, t.shots, t.bounces, t.selfHits);
   for (const s of game.bullets) fields.push(s.id, s.owner, s.x, s.y, s.vx, s.vy, s.age, s.bounces, s.armed);
+  if (game.engine !== LEGACY_ENGINE) fields.push(game.eliminations);
   let hash = 2166136261;
   const bytes = JSON.stringify(fields);
   for (let i = 0; i < bytes.length; i++) hash = Math.imul(hash ^ bytes.charCodeAt(i), 16777619);

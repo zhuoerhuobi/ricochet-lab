@@ -1,0 +1,150 @@
+const $ = id => document.getElementById(id);
+const selected = new Set(['gemini', 'codex']);
+let tanks = [], refreshingMatches = false;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+async function request(path, options) {
+  const response = await fetch('/api/' + path, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? '请求失败 ' + response.status);
+  return result;
+}
+
+function json(method, body) {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+function updateSelection() {
+  const ordered = [...selected].map(id => tanks.find(tank => tank.id === id)).filter(Boolean);
+  $('selected-count').textContent = ordered.length + ' / 6 辆';
+  $('selected-tanks').replaceChildren(...ordered.map(tank => el('span', '', tank.name)));
+  $('launch').disabled = ordered.length < 2;
+  for (const card of $('tank-list').children) {
+    const checked = selected.has(card.dataset.id);
+    card.classList.toggle('selected', checked);
+    card.querySelector('[type=checkbox]').disabled = !checked && ordered.length >= 6;
+  }
+}
+
+function tankCard(tank) {
+  const card = el('article', 'tank-card'), top = el('div', 'tank-top'), text = el('div');
+  card.dataset.id = tank.id;
+  const badge = el('span', 'insignia tank-avatar', Array.from(tank.name)[0]);
+  if (tank.avatar) {
+    const image = el('img');
+    image.alt = ''; image.src = tank.avatar; badge.append(image);
+  }
+  text.append(el('strong', '', tank.name), el('div', 'tank-id', tank.id));
+  const pick = el('label', 'pick-tank'), box = el('input');
+  box.type = 'checkbox'; box.checked = selected.has(tank.id); box.setAttribute('aria-label', '选择 ' + tank.name);
+  box.onchange = () => {
+    if (box.checked) selected.add(tank.id);
+    else selected.delete(tank.id);
+    updateSelection();
+  };
+  pick.append(box, '参赛'); top.append(badge, text, pick);
+
+  const strategy = el('div', 'tank-strategy', tank.strategy.file + ' · ' + tank.strategy.sha256.slice(0, 10));
+  strategy.title = tank.strategy.sha256;
+  const form = el('form', 'name-form'), label = el('label', '', '显示名称'), name = el('input');
+  name.value = tank.name; name.required = true; name.maxLength = 36; label.append(name);
+  const save = el('button', 'arena-button', '保存');
+  save.type = 'submit'; form.append(label, save);
+  const upload = el('div', 'upload-line'), file = el('input'), fileLabel = el('label', 'upload-action', '上传头像');
+  file.id = 'avatar-' + tank.id; file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp';
+  fileLabel.htmlFor = file.id;
+  upload.append(file, fileLabel, 'PNG / JPEG / WebP');
+  const status = el('p', 'arena-status'); status.setAttribute('role', 'status');
+
+  function replace(next, message) {
+    tanks = tanks.map(old => old.id === next.id ? next : old);
+    const replacement = tankCard(next);
+    card.replaceWith(replacement);
+    replacement.querySelector('[role=status]').textContent = message;
+    updateSelection();
+  }
+
+  form.onsubmit = async event => {
+    event.preventDefault(); save.disabled = true; file.disabled = true;
+    try { replace(await request('tanks/' + tank.id, json('PATCH', { name: name.value })), '名称已保存'); }
+    catch (error) { status.textContent = error.message; }
+    finally { save.disabled = false; file.disabled = false; }
+  };
+  file.onchange = async () => {
+    if (!file.files.length) return;
+    save.disabled = true; file.disabled = true;
+    try { replace(await request('tanks/' + tank.id + '/avatar', { method: 'PUT', body: file.files[0] }), '头像已更新'); }
+    catch (error) { status.textContent = error.message; }
+    finally { file.value = ''; save.disabled = false; file.disabled = false; }
+  };
+  card.append(top, strategy, form, upload, status);
+  return card;
+}
+
+async function loadTanks() {
+  try {
+    tanks = await request('tanks');
+    $('tank-list').replaceChildren(...tanks.map(tankCard));
+    updateSelection(); $('roster-status').textContent = '';
+  } catch (error) { $('roster-status').textContent = error.message; }
+}
+
+function matchCard(match) {
+  const card = el('article', 'match-item');
+  const caption = match.bots.length === 2 ? match.bots.map(bot => bot.name).join(' vs ') : match.bots.length + ' 人混战';
+  const state = match.status === 'running' ? '进行中 ' + match.done + ' / ' + match.count
+    : match.status === 'failed' ? '失败' : '已完成 · ' + match.count + ' 局';
+  card.append(el('strong', '', caption), el('div', 'match-meta', state + ' · ' + new Date(match.startedAt).toLocaleString('zh-CN')));
+  if (match.status === 'complete') {
+    const actions = el('div', 'match-actions'), replay = el('a', '', '看回放'), report = el('a', '', '看战报');
+    replay.href = match.replay; report.href = match.replay + '&view=report';
+    actions.append(replay, report); card.append(actions);
+  }
+  if (match.error) card.append(el('div', 'match-error', match.error));
+  return card;
+}
+
+async function loadMatches() {
+  if (refreshingMatches) return;
+  refreshingMatches = true;
+  try {
+    const matches = await request('matches');
+    $('matches').replaceChildren(...(matches.length ? matches.map(matchCard) : [el('div', 'match-meta', '还没有比赛')]));
+  } catch (error) { $('matches').replaceChildren(el('div', 'match-error', error.message)); }
+  finally { refreshingMatches = false; }
+}
+
+$('refresh-tanks').onclick = loadTanks;
+$('refresh-matches').onclick = loadMatches;
+$('create-tank').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget, data = Object.fromEntries(new FormData(form));
+  const button = form.querySelector('button'); button.disabled = true;
+  try {
+    const tank = await request('tanks', json('POST', data));
+    tanks.push(tank); $('tank-list').append(tankCard(tank)); updateSelection();
+    form.reset(); $('create-status').textContent = ''; $('create-details').open = false;
+  } catch (error) { $('create-status').textContent = error.message; }
+  finally { button.disabled = false; }
+};
+$('start-match').onsubmit = async event => {
+  event.preventDefault(); $('launch').disabled = true;
+  const data = new FormData(event.currentTarget);
+  try {
+    const run = await request('matches', json('POST', { tanks: [...selected], rounds: Number(data.get('rounds')), seed: Number(data.get('seed')) }));
+    $('launch-status').textContent = '比赛已启动 · ' + run.count + ' 局';
+    await loadMatches();
+  } catch (error) { $('launch-status').textContent = error.message; }
+  finally { updateSelection(); }
+};
+
+$('launch').disabled = true;
+void loadTanks();
+void loadMatches();
+setInterval(() => { if (!document.hidden) void loadMatches(); }, 2500);

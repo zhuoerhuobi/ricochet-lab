@@ -16,6 +16,7 @@
         <span>RICOCHET<span class="brand-light"> LAB</span></span>
       </a>
       <nav aria-label="比赛视图">
+        <a href="/arena.html">坦克大厅</a>
         <button id="nav-replay" aria-current="page">回放室</button>
         <button id="nav-report">赛事战报</button>
       </nav>
@@ -27,8 +28,8 @@
     <div id="workspace" hidden>
       <section class="series-heading" aria-label="系列赛">
         <div>
-          <div class="series-meta"><span class="duel-mark">1V1</span><span>迷宫对抗赛</span><i></i><span id="series-count"></span></div>
-          <h1><span id="title-a"></span><em>vs</em><span id="title-b"></span></h1>
+          <div class="series-meta"><span id="series-mode" class="duel-mark"></span><span>迷宫对抗赛</span><i></i><span id="series-count"></span></div>
+          <h1 id="series-title"></h1>
         </div>
         <div class="series-actions">
           <span id="series-seed" class="seed"></span>
@@ -42,7 +43,7 @@
               <div class="round-label"><span class="replay-icon" aria-hidden="true"></span><strong id="round-title">第 001 局</strong><span id="play-status" class="play-status">已暂停</span></div>
               <button id="fullscreen" class="icon-btn" aria-label="全屏回放" title="全屏（F）"><span class="fullscreen-icon" aria-hidden="true"></span></button>
             </div>
-            <div class="board-wrap"><canvas id="board" width="812" height="492" aria-label="迷宫对局，橙色与青色坦克在地图中对战"></canvas></div>
+            <div class="board-wrap"><canvas id="board" width="812" height="492" aria-label="迷宫坦克对局"></canvas></div>
             <div class="transport">
               <button id="play" aria-label="播放回放" title="播放或暂停（空格）"><span class="play-shape" aria-hidden="true"></span></button>
               <span class="time"><b id="position">0:00</b><span> / </span><span id="duration">0:00</span></span>
@@ -56,14 +57,14 @@
             <div class="section-heading"><h2>赛事战报</h2><span id="report-date"></span></div>
             <div id="metrics" class="metrics"></div>
             <h3>结算原因</h3><div id="causes" class="causes"></div>
-            <h3>双方数据</h3><table class="comparison"><thead><tr><th>指标</th><th id="table-a"></th><th id="table-b"></th></tr></thead><tbody id="compare"></tbody></table>
+            <h3>选手数据</h3><div class="table-scroll"><table class="comparison"><thead><tr id="compare-header"><th>指标</th></tr></thead><tbody id="compare"></tbody></table></div>
           </section>
         </div>
         <aside>
           <section class="score-card">
             <div class="section-heading"><h2>系列比分</h2><span id="draws"></span></div>
-            <div class="scoreline"><div><b class="team-a" id="wins-a"></b><span id="score-a"></span></div><small>胜场</small><div><b class="team-b" id="wins-b"></b><span id="score-b"></span></div></div>
-            <div id="win-bar" class="win-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div id="scoreline" class="scoreline" aria-label="选手胜场"></div>
+            <div id="win-bar" class="win-bar" aria-hidden="true"></div>
           </section>
           <section class="library">
             <div class="section-heading"><h2>对局列表</h2><select id="filter" aria-label="筛选对局结果"><option value="all">全部结果</option></select></div>

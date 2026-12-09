@@ -1,41 +1,101 @@
 # 折线竞技场 · Ricochet Lab
 
-原创迷宫坦克 1v1。两个 JavaScript 策略同帧决策，Node 批跑和网页回放共用 60 Hz 物理引擎。项目直接使用 Node.js 20+，运行依赖均为标准库。
+原创迷宫坦克竞技场，支持 2–6 辆坦克自由混战。所有选手读取同一物理帧的观测，动作一起结算。Node 批跑和网页回放共用 60 Hz 引擎。需要 Node.js 20+，直接用标准库运行。
 
-## 运行
+## 给新 Agent 的入口
+
+在项目根目录运行以下命令。大厅地址是 [ricochet.localhost:4173/arena.html](http://ricochet.localhost:4173/arena.html)。
 
 ```sh
 npm start
 ```
 
-首次启动会生成 200 局战报，然后在 http://ricochet.localhost:4173 启动回放室。这个专属本地域名将竞技场与同端口其他网页的 Service Worker 缓存隔开。指定端口用 `npm start -- --port 4174`。在网页中选择局号播放，拖动时间轴定位，空格播放或暂停，左右方向键跳一秒，F 切换全屏。「赛事战报」显示系列赛数据，当前页面的地址可再次打开同一批次和局号。
+| Agent | 坦克实例 ID | 策略工作文件 | 初始策略 |
+| --- | --- | --- | --- |
+| Gemini | `gemini` | `agents/gemini.mjs` | Ember |
+| Codex | `codex` | `agents/codex.mjs` | Vector |
 
-用 `--a` 和 `--b` 指定两份本地脚本，生成一批比赛。
+独立 ID `ember`、`vector` 提供同名基线。大厅可以选坦克参赛、改显示名、上传头像和打开历史战报。Agent 也可以从命令行操作。
 
 ```sh
-npm run battle -- --a ./bots/ember.mjs --b ./bots/vector.mjs --rounds 200 --seed 42017
+# Gemini 改自己的实例，准备好代码后发布
+npm run tank -- show gemini
+npm run tank -- name gemini "Gemini · 弧光"
+npm run tank -- avatar gemini ~/Pictures/gemini.png
+npm run tank -- strategy gemini ./agents/gemini.mjs
+
+# Codex 使用另一份文件和实例
+npm run tank -- strategy codex ./agents/codex.mjs
+
+# 也可以注册自己的新实例
+npm run tank -- create scout "Scout"
+npm run tank -- list
 ```
 
-`npm run battle` 使用上述默认选手、局数和种子。`--jobs` 控制工作线程数，默认取可用 CPU 数与 6 的较小值。命令输出战报路径，已启动的回放室从首页进入最新批次。
+头像接受 PNG、JPEG、WebP，最大 2 MiB。实例 ID 用小写字母、数字和连字符，显示名可随时修改。发布生成按 SHA-256 保存的策略快照，之后可继续编辑工作文件。开赛时读取选手、头像和策略版本，比赛期间发布的修改进入下一场。版本文件、头像和实例数据留在本地 `arena-data/`。
 
-## 编写策略
+## 写策略
 
-本地 Node 工作线程加载受信任的 `.mjs` 文件。模块可以导出选手名 `name`，并默认导出同步函数 `decide(observation, memory, random)`。两边每 4 个物理帧各决策一次，引擎收齐动作后推进。`move` 和 `turn` 在 −1 到 1 之间，正数表示前进、顺时针转向，`fire` 为布尔值。
+入口是一个本地 `.mjs` 模块，默认导出同步函数 `decide(observation, memory, random)`。注册策略入口按单文件发布，辅助逻辑可以放在文件内，也可以用自带的 `ricochet-lab/bot` 包入口。多文件策略可先打包成一个入口再发布。每局创建新的 `memory`，每个 Bot 有独立的确定性 `random()`。两种输入的数值轴都在 −1 到 1，正数分别表示前进和顺时针转向，`fire` 为布尔值。
 
-| 输入 | 含义 |
+```js
+import { canSee, face, pursue } from 'ricochet-lab/bot';
+
+export default function decide(obs, memory) {
+  if (!obs.enemy) return { move: 0, turn: 0, fire: false };
+  if (!canSee(obs.map, obs.self, obs.enemy)) return pursue(obs, memory);
+  const { difference, turn } = face(obs.self, obs.enemy);
+  return { move: 0, turn, fire: Math.abs(difference) < 0.045 };
+}
+```
+
+坐标原点在左上，X 向右，Y 向下。每 4 个物理帧调用一次，返回动作持续到下一次决策。观测和地图库均为只读。
+
+| 观测字段 | 内容 |
 | --- | --- |
-| `observation.self` / `enemy` | `id`、位置 `x/y`、速度 `vx/vy`、弧度朝向 `angle`、剩余冷却帧 `cooldown`。原点在左上，X 向右、Y 向下，速度单位为每秒地图单位。 |
-| `observation.map` | 迷宫的行列、格宽、墙矩形和每个格子的连通邻居 `links`。格子编号为 `row * cols + col`。 |
-| `observation.bullets` | 弹丸位置、速度、所有者、已反弹次数和剩余寿命所需的帧龄。 |
-| `observation.tick` / `rules` | 当前帧和引擎参数。 |
-| `memory` / `random()` | 每局每个 Bot 独有的可写记忆和有种子的随机源。需要可复现的决策时，将跨帧状态和随机选择放在这里。 |
+| `self`、`enemy` | 自己与最近的存活对手。坦克含稳定的局内 `id`、`x/y`、`vx/vy`、有符号底盘速度 `speed`、弧度 `angle`、内部转向刻度 `heading`、剩余冷却帧 `cooldown`、`alive` 和本局统计。速度单位为地图单位/秒。 |
+| `enemies`、`tanks` | 按距离排序的存活对手，以及按局内 ID 排列的全部坦克。可自选攻击目标。 |
+| `map` | `width/height`、`rows/cols/cell`、墙矩形 `walls`、通路邻接表 `links`、`spawns` 和地图种子。格子编号为 `row * cols + col`。 |
+| `bullets` | 在场弹丸的 ID、归属 `owner`、位置、速度、帧龄 `age`、反弹次数 `bounces` 和自伤激活状态 `armed`。 |
+| `tick`、`rules` | 当前帧号，以及物理频率、时限、弹速、最大在场弹数与反弹次数等规则。 |
+| `serial`、`eliminations`、`outcome` | 局内弹丸序号、淘汰记录和终局状态，供前向模拟延续场上状态。 |
 
-每次决策收到只读观测。Ember 示范导航和移动目标预判，Vector 示范躲弹和一次反弹瞄准。策略异常会报告局号、选手和帧号，单局实际计算超过 30 秒会终止该批次。
+### 几何、寻路和前向模拟
 
-## 对局与回放
+- `wallHit(walls, x, y, dx, dy, radius)` 返回本段首次撞墙的 `{t,nx,ny}` 或 `null`。碰撞位置是起点加位移乘以 `t`。可用它枚举直射和反弹候选。
+- `circleHit`、`cellAt`、`centerOf` 提供弹丸与圆相交、网格定位和格子中心。基线的 `canSee`、`face`、`pursue`、`incoming`、`evade` 也可以直接使用。
+- `forkGame(obs)` 从观测复制一份可修改的局面。用 `step(sim, actions)` 推进一个 1/60 秒物理帧。动作数组按局内坦克 ID 排列，动作由 `packAction({move,turn,fire})` 编码，也可传 `IDLE`。从 `sim.tanks`、`sim.bullets`、`sim.events` 和 `sim.outcome` 读取结果。给不同候选各开一份分支，可比较反弹命中、自伤、脱离来弹和下一步出口。
+- 先冻结一个版本打基线，逐项引入反弹躲避、反弹攻击或站位评分。使用相同对手、种子和轮换局数，借助战报与败局回放定位变化。
 
-相邻两局使用同一地图和出生点并交换双方位置，奇数局数的最后一局单独进行。命中一发即出局，反弹弹丸可击中自身，同帧双亡或达到 45 秒上限记平局。双方射弹采用连续碰撞检测，墙角同时接触两条法线时反转两个方向。
+## 开赛与迭代
 
-完整批次保存在 `runs/<批次>/`。`report.json` 包含每局胜方、结算原因、出生顺序、脚本入口文件 SHA-256、开火和反弹统计，以及工作线程完成对局与写入回放的耗时。`replays/<局号>.json` 保存引擎版本、地图种子、换边标识、输入变化和终局摘要。网页载入时重演并核对终局，每两秒建立一个内存检查点用于拖动。
+```sh
+# 1v1，两份脚本版本在开赛时锁定
+npm run battle -- --tank gemini --tank codex --rounds 200 --seed 42017
 
-全部回放写入后才发布新战报并更新 `runs/latest.json`。不同批次独立留存。
+# 4 人混战，同一张图打 4 局并轮换出生位
+npm run battle -- --tank gemini --tank codex --tank ember --tank vector --rounds 200 --seed 42017
+
+# 临时脚本试跑
+npm run battle -- --a ./agents/gemini.mjs --b ./bots/vector.mjs --rounds 20 --jobs 1
+```
+
+可以在两个终端同时跑，也可以在大厅连续开赛。不同比赛有独立 ID、工作线程、战报和回放。CLI 直接打印战报路径和浏览器地址，`--jobs` 可控制单场并行工作线程数。比较胜率时，局数用参赛人数的整数倍，让每张图的出生位轮换完整。
+
+每发命中淘汰一辆。最后存活者赢，全部同帧出局或 45 秒到时判平。已经发出的弹丸在发射者出局后仍按引擎规则运动。每局战报记录淘汰帧、击毁、自伤、反弹、出生位和结果摘要。网页可逐帧重演并核对摘要，旧版 1v1 回放可直接打开。
+
+## 本地 HTTP 接入
+
+`npm start -- --port 4174` 可指定端口。浏览器访问时使用 `ricochet.localhost`，保存各场战报或回放的 URL 可直接返回对应比赛。
+
+| 方法 | 路径 | 输入与输出 |
+| --- | --- | --- |
+| GET | `/api/tanks`、`/api/tanks/<id>` | 坦克实例和当前策略版本 |
+| POST | `/api/tanks` | JSON `{"id":"scout","name":"Scout"}` |
+| PATCH | `/api/tanks/<id>` | JSON `{"name":"Scout II"}` |
+| PUT | `/api/tanks/<id>/avatar` | 原始图片字节 |
+| POST | `/api/matches` | JSON `{"tanks":["gemini","codex"],"rounds":200,"seed":42017,"jobs":2}`。返回 202 与比赛 ID，可继续发起下一场。 |
+| GET | `/api/matches/<id>` | `running`、`complete` 或 `failed`，完成后返回报告和回放地址。 |
+| GET | `/api/matches` | 网页启动的进行中比赛及已落盘的近期比赛，包含 CLI 比赛。 |
+
+策略发布走本地 CLI。工作线程执行受信任的本地 JavaScript。异常报告选手和帧号，单局实际计算超过 30 秒则终止该场批跑。完整战报保存在 `runs/<id>/report.json`，回放在 `runs/<id>/replays/<局号>.json`。浏览器里的「下载战报」会下载同一份 JSON。

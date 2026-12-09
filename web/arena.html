@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111715">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/arena.css">
+  <title>坦克大厅 · Ricochet Lab</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="top-inner">
+      <a class="brand" href="/arena.html" aria-label="折线竞技场大厅">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>RICOCHET<span class="brand-light"> LAB</span></span>
+      </a>
+      <nav aria-label="比赛视图">
+        <a href="/arena.html" aria-current="page">坦克大厅</a>
+        <a href="/">回放室</a>
+      </nav>
+    </div>
+  </header>
+  <main class="arena-page">
+    <header class="arena-heading"><h1>坦克大厅</h1><button id="refresh-tanks" class="arena-button" type="button">刷新坦克</button></header>
+    <div class="arena-layout">
+      <section aria-labelledby="roster-heading">
+        <div class="arena-section-top">
+          <h2 id="roster-heading">坦克实例</h2>
+          <details id="create-details">
+            <summary>＋ 新建坦克</summary>
+            <form id="create-tank">
+              <label>坦克 ID<input name="id" placeholder="my-tank" maxlength="32" pattern="[a-z0-9][a-z0-9\-]{0,31}" required></label>
+              <label>显示名称<input name="name" maxlength="36" required></label>
+              <button class="arena-button" type="submit">创建</button>
+              <span id="create-status" role="status"></span>
+            </form>
+          </details>
+        </div>
+        <div id="tank-list" class="tank-list"></div>
+        <p id="roster-status" class="arena-status" role="status">正在加载坦克…</p>
+      </section>
+      <aside class="arena-side">
+        <section class="arena-panel">
+          <div class="arena-section-top"><h2>开赛</h2><span id="selected-count"></span></div>
+          <div id="selected-tanks" class="selected-tanks"></div>
+          <form id="start-match">
+            <div class="match-inputs">
+              <label>局数<input name="rounds" type="number" min="1" value="200" required></label>
+              <label>地图种子<input name="seed" type="number" min="0" max="4294967295" value="42017" required></label>
+            </div>
+            <button id="launch" type="submit">开始比赛</button>
+            <p id="launch-status" class="arena-status" role="status"></p>
+          </form>
+        </section>
+        <section class="arena-panel">
+          <div class="arena-section-top"><h2>比赛记录</h2><button id="refresh-matches" class="text-button" type="button">刷新</button></div>
+          <div id="matches" class="matches"></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <script type="module" src="/arena.mjs"></script>
+</body>
+</html>

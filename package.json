@@ -5,8 +5,14 @@
   "type": "module",
   "description": "折线竞技场 · 可复现的迷宫坦克脚本对战",
   "engines": { "node": ">=20" },
+  "exports": {
+    "./bot": "./bots/sdk.mjs",
+    "./baselines/ember": "./bots/ember.mjs",
+    "./baselines/vector": "./bots/vector.mjs"
+  },
   "scripts": {
     "battle": "node cli/battle.mjs",
+    "tank": "node cli/tank.mjs",
     "start": "node cli/serve.mjs"
   }
 }

@@ -18,7 +18,7 @@ export function pairSeed(seed, pair) {
   return (seed + Math.imul(pair, 0x9e3779b1)) >>> 0;
 }
 
-export function createMaze(seed) {
+export function createMaze(seed, players = 2) {
   const random = randomFrom(seed);
   const count = COLS * ROWS;
   const parent = Array.from({ length: count }, (_, i) => i);
@@ -73,21 +73,36 @@ export function createMaze(seed) {
 
   // Pick a distant second start by corridor distance.
   const start = Math.floor(random() * count);
-  const distance = Array(count).fill(-1), queue = [start];
-  distance[start] = 0;
-  for (let k = 0; k < queue.length; k++) {
-    for (const next of links[queue[k]]) {
-      if (distance[next] !== -1) continue;
-      distance[next] = distance[queue[k]] + 1;
-      queue.push(next);
+  function distancesFrom(cell) {
+    const distance = Array(count).fill(-1), queue = [cell];
+    distance[cell] = 0;
+    for (let k = 0; k < queue.length; k++) {
+      for (const next of links[queue[k]]) {
+        if (distance[next] !== -1) continue;
+        distance[next] = distance[queue[k]] + 1;
+        queue.push(next);
+      }
     }
+    return { distance, queue };
   }
+  const { distance, queue } = distancesFrom(start);
   const far = queue.filter(id => distance[id] >= distance[queue.at(-1)] - 1);
   const end = far[Math.floor(random() * far.length)];
+  const spawns = [start, end];
+  if (players > 2) {
+    const nearest = distancesFrom(end).distance.map((value, cell) => Math.min(value, distance[cell]));
+    while (spawns.length < players) {
+      const farthest = Math.max(...nearest);
+      const candidates = queue.filter(cell => nearest[cell] === farthest);
+      const cell = candidates[Math.floor(random() * candidates.length)];
+      spawns.push(cell);
+      distancesFrom(cell).distance.forEach((value, id) => { nearest[id] = Math.min(nearest[id], value); });
+    }
+  }
   return Object.freeze({
     seed, cols: COLS, rows: ROWS, cell: CELL, width: COLS * CELL, height: ROWS * CELL,
     links: Object.freeze(links.map(row => Object.freeze(row))),
-    walls: Object.freeze(walls), spawns: Object.freeze([start, end]),
+    walls: Object.freeze(walls), spawns: Object.freeze(spawns),
   });
 }
 
