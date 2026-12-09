@@ -18,15 +18,15 @@ export function pairSeed(seed, pair) {
   return (seed + Math.imul(pair, 0x9e3779b1)) >>> 0;
 }
 
-export function createMaze(seed, players = 2) {
+export function createMaze(seed, players = 2, [cols, rows] = [COLS, ROWS]) {
   const random = randomFrom(seed);
-  const count = COLS * ROWS;
+  const count = cols * rows;
   const parent = Array.from({ length: count }, (_, i) => i);
   const links = Array.from({ length: count }, () => []);
   const edges = [];
   for (let i = 0; i < count; i++) {
-    if (i % COLS < COLS - 1) edges.push([i, i + 1]);
-    if (i + COLS < count) edges.push([i, i + COLS]);
+    if (i % cols < cols - 1) edges.push([i, i + 1]);
+    if (i + cols < count) edges.push([i, i + cols]);
   }
   for (let i = edges.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -68,8 +68,8 @@ export function createMaze(seed, players = 2) {
       }
     }
   }
-  scan(ROWS, COLS, (y, x) => y === 0 || y === ROWS || !links[y * COLS + x].includes((y - 1) * COLS + x), true);
-  scan(COLS, ROWS, (x, y) => x === 0 || x === COLS || !links[y * COLS + x].includes(y * COLS + x - 1), false);
+  scan(rows, cols, (y, x) => y === 0 || y === rows || !links[y * cols + x].includes((y - 1) * cols + x), true);
+  scan(cols, rows, (x, y) => x === 0 || x === cols || !links[y * cols + x].includes(y * cols + x - 1), false);
 
   // Pick a distant second start by corridor distance.
   const start = Math.floor(random() * count);
@@ -100,7 +100,7 @@ export function createMaze(seed, players = 2) {
     }
   }
   return Object.freeze({
-    seed, cols: COLS, rows: ROWS, cell: CELL, width: COLS * CELL, height: ROWS * CELL,
+    seed, cols, rows, cell: CELL, width: cols * CELL, height: rows * CELL,
     links: Object.freeze(links.map(row => Object.freeze(row))),
     walls: Object.freeze(walls), spawns: Object.freeze(spawns),
   });

@@ -34,6 +34,7 @@ export default function decide(obs, memory) {
   const { self, enemy, map } = obs;
   const threat = incoming(obs);
   if (threat) return evade(obs, threat);
+  if (!enemy) return { move: 0, turn: 0, fire: false };
   const distance = Math.hypot(enemy.x - self.x, enemy.y - self.y);
   if (canSee(map, self, enemy)) {
     const aim = face(self, enemy);

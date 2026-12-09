@@ -31,7 +31,7 @@ function decision(bot, view) {
 async function duel(index) {
   const { seed: baseSeed, roster, directory } = workerData;
   const players = roster.length;
-  const seed = pairSeed(baseSeed, Math.floor(index / players)), rotation = index % players;
+  const seed = pairSeed(baseSeed, index), rotation = index % players;
   const game = createGame(seed, rotation, players);
   const bots = await Promise.all(roster.map((entry, side) => loadBot(entry, index, side, seed ^ pairSeed(0xb46d, side))));
   const inputs = [];

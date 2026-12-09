@@ -10,7 +10,7 @@ const element = (tag, className, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
-const reasonNames = { direct: '直接命中', ricochet: '反弹命中', self: '反弹自伤', mutual: '同时出局', timeout: '限时平局' };
+const reasonNames = { direct: '直接命中', ricochet: '反弹命中', self: '反弹自伤', mutual: '全员出局', timeout: '限时平局' };
 const number = new Intl.NumberFormat('zh-CN');
 const pad = n => String(n).padStart(3, '0');
 const stamp = ticks => {
@@ -23,7 +23,7 @@ const speeds = [0.5, 1, 2, 4];
 let report, replay, base, visible = [], roundId = 1, requestId = 0;
 let view = 'replay', playing = false, speed = 1, carry = 0, frame = 0, lastTime = null;
 let audio, impactSound, muted = true;
-const displayed = { replay: null, tick: -1, playing: false, view: '' };
+const displayed = { replay: null, tick: -1, settling: null, playing: false, view: '' };
 
 async function json(path) {
   const response = await fetch(path);
@@ -70,7 +70,7 @@ function fillReport() {
   [...summary.wins, summary.draws].forEach((value, i) => {
     if (!value) return;
     const bar = element('i');
-    bar.style.flex = value; bar.style.background = COLORS[i] ?? '#6c786e';
+    bar.style.flex = value; bar.style.background = i < bots.length ? COLORS[i] : '#6c786e';
     $('win-bar').append(bar);
   });
   $('report-date').textContent = new Date(report.startedAt).toLocaleDateString('zh-CN');
@@ -185,12 +185,15 @@ function setPlaying(on) {
 function updateControls(force = false) {
   if (!replay || !report) return;
   const { game, record } = replay;
-  const changed = displayed.replay !== replay || displayed.playing !== playing || displayed.view !== view;
+  const changed = displayed.replay !== replay || displayed.playing !== playing ||
+    displayed.view !== view || displayed.settling !== game.settling;
   if (!force && !changed && (displayed.tick === game.tick || (playing && game.tick - displayed.tick < 3))) return;
   if (changed || displayed.tick === record.ticks || game.outcome) {
-    const status = game.outcome
-      ? (game.outcome.winner === null ? '平局' : report.bots[game.outcome.winner].name + ' 胜') + ' · ' + reasonNames[game.outcome.reason]
-      : playing ? '播放中' : '已暂停';
+    let status = playing ? '播放中' : '已暂停';
+    if (game.outcome) {
+      const winner = game.outcome.winner === null ? '平局' : report.bots[game.outcome.winner].name + ' 胜';
+      status = winner + ' · ' + reasonNames[game.outcome.reason];
+    } else if (game.settling) status = '残弹清算';
     $('play-status').textContent = status;
     $('play-status').classList.toggle('running', playing);
     $('play').classList.toggle('playing', playing);
@@ -211,11 +214,12 @@ function updateControls(force = false) {
     if (bounces.textContent !== String(tank.bounces)) bounces.textContent = tank.bounces;
     $('pilot-' + tank.id).classList.toggle('eliminated', !tank.alive);
   }
-  displayed.replay = replay; displayed.tick = game.tick; displayed.playing = playing; displayed.view = view;
+  displayed.replay = replay; displayed.tick = game.tick; displayed.settling = game.settling;
+  displayed.playing = playing; displayed.view = view;
 }
 
 function synthesizeImpact(context) {
-  const rate = context.sampleRate, length = Math.round(rate * 0.28);
+  const rate = context.sampleRate, length = Math.round(rate * 0.19);
   const buffer = context.createBuffer(1, length, rate), samples = buffer.getChannelData(0);
   const random = randomFrom(5187);
   let phase = 0, lowNoise = 0;
@@ -225,8 +229,8 @@ function synthesizeImpact(context) {
     lowNoise += (noise - lowNoise) * 0.09;
     phase += 2 * Math.PI * (43 + 95 * Math.exp(-28 * t)) / rate;
     const crack = (noise - lowNoise) * 0.28 * Math.exp(-95 * t);
-    const body = (Math.sin(phase) * 0.38 + lowNoise * 0.29) * Math.exp(-18 * t);
-    const metal = (Math.sin(t * 2 * Math.PI * 740) + Math.sin(t * 2 * Math.PI * 1113)) * 0.032 * Math.exp(-36 * t);
+    const body = (Math.sin(phase) * 0.38 + lowNoise * 0.33) * Math.exp(-27 * t);
+    const metal = (Math.sin(t * 2 * Math.PI * 740) + Math.sin(t * 2 * Math.PI * 1113)) * 0.025 * Math.exp(-46 * t);
     samples[i] = (crack + body + metal) * Math.min(1, i / 18);
   }
   return buffer;
@@ -261,7 +265,7 @@ function advance(ms) {
   if (replay.game.outcome) {
     setPlaying(false);
     field.draw(replay, 0, 0);
-    if (replay.game.outcome.reason !== 'timeout') {
+    if (replay.events.some(event => event.type === 'hit' && event.tick > replay.game.tick - HIT_EFFECT_TICKS)) {
       const end = performance.now(), finished = replay;
       const impact = now => {
         if (replay !== finished || !replay.game.outcome || playing || view !== 'replay') return;
@@ -371,6 +375,7 @@ window.render_game_to_text = () => JSON.stringify(replay ? {
   coordinates: 'origin upper left; +x right, +y down', map: replay.record.seed, swapped: replay.record.swapped,
   tanks: replay.game.tanks.map(t => ({ id: t.id, x: t.x, y: t.y, angle: radians(t.heading), alive: t.alive, shots: t.shots, cooldown: t.cooldown })),
   bullets: replay.game.bullets, outcome: replay.game.outcome, digest: replay.record.digest,
+  settling: replay.game.settling,
 } : { view: 'loading' });
 
 async function init() {

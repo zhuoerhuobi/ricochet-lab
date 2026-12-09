@@ -1,5 +1,5 @@
 import { centerOf, randomFrom } from '../engine/maze.mjs';
-import { HZ, radians, RULES } from '../engine/game.mjs';
+import { ENGINE, HZ, radians } from '../engine/game.mjs';
 
 export const COLORS = ['#ff955e', '#79dac4', '#d5aff7', '#f3d77a', '#81bcfb', '#f894b3'];
 export const slotLabel = id => String.fromCharCode(65 + id);
@@ -136,11 +136,13 @@ function buildFloor(ctx, map) {
   }
 }
 
-function tankArt(ctx, tank, fraction) {
+function tankArt(ctx, tank, fraction, rules) {
   const interpolation = tank.alive ? fraction : 0;
   const x = tank.x - tank.vx * interpolation / HZ, y = tank.y - tank.vy * interpolation / HZ;
   const color = COLORS[tank.id], p = tank.alive ? palettes[tank.id] : wreck;
   ctx.save(); ctx.translate(x, y);
+  const size = rules.tankRadius / 12;
+  ctx.scale(size, size);
   if (tank.alive) {
     const halo = ctx.createRadialGradient(0, 0, 9, 0, 0, 27);
     halo.addColorStop(0, color + '35'); halo.addColorStop(1, color + '00');
@@ -164,7 +166,7 @@ function tankArt(ctx, tank, fraction) {
   circle(ctx, 0, 0.6, 6.4, '#35443a');
   circle(ctx, 0, -0.5, 5.8, p.rim);
   circle(ctx, 0.6, 0, 4.6, p.paint);
-  const recoil = Math.max(0, (tank.cooldown - RULES.cooldownTicks + 5) / 5) * 2;
+  const recoil = Math.max(0, (tank.cooldown - rules.cooldownTicks + 5) / 5) * 2;
   ctx.fillStyle = '#24372f'; ctx.fillRect(3, -2.1, 14 - recoil, 4.2);
   ctx.fillStyle = p.light; ctx.fillRect(4, -1.8, 11.5 - recoil, 1.7);
   ctx.fillStyle = p.shade; ctx.fillRect(14 - recoil, -2.5, 4, 5);
@@ -173,13 +175,15 @@ function tankArt(ctx, tank, fraction) {
   ctx.restore();
 }
 
-function projectile(ctx, b, fraction) {
+function projectile(ctx, b, fraction, radius) {
   const x = b.x - b.vx * fraction / HZ, y = b.y - b.vy * fraction / HZ;
   const tx = x - b.vx * 0.043, ty = y - b.vy * 0.043;
   const color = COLORS[b.owner], glow = ctx.createLinearGradient(tx, ty, x, y);
   glow.addColorStop(0, color + '00'); glow.addColorStop(1, color + 'cc');
   line(ctx, tx, ty, x, y, glow, 3.3);
-  circle(ctx, x, y, 5, color + '39'); circle(ctx, x, y, 2.8, color); circle(ctx, x, y, 1.3, '#fff8d8');
+  circle(ctx, x, y, radius * 1.9, color + '39');
+  circle(ctx, x, y, radius, color);
+  circle(ctx, x, y, radius * 0.5, '#fff8d8');
 }
 
 function glowStamp(colors) {
@@ -253,6 +257,41 @@ function elimination(ctx, event, age, art) {
   ctx.restore();
 }
 
+function burstChassis(ctx, event, age, art) {
+  const time = age / HIT_EFFECT_TICKS;
+  const scatter = 1 - (1 - time) ** 3;
+  const x = event.tankX, y = event.tankY;
+  const paint = palettes[event.target];
+  ctx.save();
+  ctx.translate(x, y);
+  if (age < 6) {
+    const radius = 15 + 2 * age;
+    ctx.globalAlpha = 1 - age / 6;
+    ctx.drawImage(art.flare, -radius, -radius, radius * 2, radius * 2);
+  }
+  ctx.globalAlpha = Math.min(1, age / 4) * (1 - time);
+  for (const puff of art.impacts.get(event).smoke) {
+    const radius = 7 + scatter * 12;
+    // Puffs spread from the hull and fade independently of the projectile.
+    ctx.drawImage(art.smoke, (puff.x - 12) * scatter - radius, puff.y * scatter - radius, radius * 2, radius * 2);
+  }
+  ctx.rotate(radians(event.heading));
+  ctx.globalAlpha = Math.min(1, (1 - time) * 1.5);
+  for (const [dx, dy, width, height, spin, color] of [
+    [-17, -20, 12, 4, -1.9, '#18221d'], [14, 19, 13, 4, 2.1, '#202923'],
+    [18, -9, 10, 6, 1.4, paint.paint], [-16, 11, 8, 6, -1.5, paint.shade],
+    [22, 6, 10, 3, 2.9, paint.light],
+  ]) {
+    ctx.save();
+    ctx.translate(dx * (0.24 + scatter), dy * (0.27 + scatter));
+    ctx.rotate(spin * scatter);
+    ctx.fillStyle = color; ctx.fillRect(-width / 2, -height / 2, width, height);
+    ctx.fillStyle = '#a0a08a75'; ctx.fillRect(-width / 2, -height / 2, width, 1);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function effects(ctx, replay, tick, art) {
   const events = replay.events;
   let lo = 0, hi = events.length;
@@ -272,7 +311,10 @@ function effects(ctx, replay, tick, art) {
     }
     if (e.type === 'hit') {
       const bit = 1 << e.target;
-      if (!(impacted & bit)) elimination(ctx, e, age, art);
+      if (!(impacted & bit)) {
+        if (replay.game.engine === ENGINE) burstChassis(ctx, e, age, art);
+        else elimination(ctx, e, age, art);
+      }
       impacted |= bit;
       continue;
     }
@@ -383,8 +425,10 @@ export class Field {
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(this.layer, 0, 0);
     ctx.setTransform(this.scale, 0, 0, this.scale, this.ox, this.oy);
-    for (const tank of replay.game.tanks) tankArt(ctx, tank, fraction);
-    for (const shot of replay.game.bullets) projectile(ctx, shot, fraction);
+    for (const tank of replay.game.tanks) {
+      if (tank.alive || replay.game.engine !== ENGINE) tankArt(ctx, tank, fraction, replay.game.rules);
+    }
+    for (const shot of replay.game.bullets) projectile(ctx, shot, fraction, replay.game.rules.bulletRadius);
     effects(ctx, replay, replay.game.tick + effectAge, this.impactArt);
     this.drawNameplates(replay.game.tanks, fraction, dpr, width / dpr);
   }

@@ -2,19 +2,26 @@ import { cellAt, centerOf, createMaze } from './maze.mjs';
 import { circleHit, wallHit } from './geometry.mjs';
 
 export const LEGACY_ENGINE = '1.0';
-export const ENGINE = '2.0';
+export const PREVIOUS_ENGINE = '2.0';
+export const ENGINE = '3.0';
 export const HZ = 60;
 export const DECISION_TICKS = 4;
-export const RULES = Object.freeze({
+const OLD_RULES = Object.freeze({
   hz: HZ, decisionTicks: DECISION_TICKS, tickLimit: HZ * 45,
-  tankRadius: 12, speed: 118, reverseSpeed: 87, turnSpeed: 3.65,
+  tankRadius: 12, speed: 118, reverseSpeed: 87, turnSpeed: 3.65, acceleration: 620,
   bulletRadius: 2.6, bulletSpeed: 295, cooldownTicks: 39, maxShots: 4,
-  maxBounces: 5, bulletLifeTicks: 240,
+  maxBounces: 5, bulletLifeTicks: 240, settleTicks: 0, selfHitGraceTicks: null, muzzleDistance: 7,
+});
+export const RULES = Object.freeze({
+  ...OLD_RULES,
+  // Rescale Tank Corridor's 96-unit grid to this engine's 64-unit grid.
+  tankRadius: 32 / 3, speed: 80, reverseSpeed: 80, turnSpeed: 3, acceleration: null,
+  bulletRadius: 2, bulletSpeed: 120, cooldownTicks: 9, maxShots: 5, muzzleDistance: 24,
+  maxBounces: null, bulletLifeTicks: HZ * 10, selfHitGraceTicks: 15, settleTicks: HZ * 3,
 });
 
 const HEADINGS = 4096;
 const TWO_PI = Math.PI * 2;
-const turnStep = RULES.turnSpeed * HEADINGS / (TWO_PI * HZ);
 const sin = Float64Array.from({ length: HEADINGS }, (_, i) => Math.round(Math.sin(i * TWO_PI / HEADINGS) * 1e7) / 1e7);
 const cosine = heading => sin[(heading + HEADINGS / 4) & (HEADINGS - 1)];
 const snap = value => Math.round(value * 4096) / 4096;
@@ -32,7 +39,7 @@ function wallBins(map) {
   const cached = mapBins.get(map);
   if (cached) return cached;
   // Per-tick motion is under 5 units. Padding covers a tank radius and separation.
-  const pad = RULES.tankRadius * 2;
+  const pad = OLD_RULES.tankRadius * 2;
   const bins = map.links.map((_, id) => {
     const { x, y } = centerOf(map, id), half = map.cell / 2 + pad;
     return map.walls.filter(w => w.x1 <= x + half && w.x2 >= x - half && w.y1 <= y + half && w.y2 >= y - half);
@@ -42,7 +49,10 @@ function wallBins(map) {
 }
 
 export function createGame(seed, rotation = 0, players = 2, engine = ENGINE) {
-  const map = createMaze(seed, players);
+  const large = seed >= 0x80000000;
+  const dimensions = players === 2 ? (large ? [9, 7] : [7, 5])
+    : players > 4 || large ? [13, 8] : [9, 7];
+  const map = createMaze(seed, players, engine === ENGINE ? dimensions : undefined);
   const starts = map.spawns.map((_, seat) => centerOf(map, map.spawns[(seat + Number(rotation)) % players]));
   const tanks = starts.map((p, id) => {
     const enemy = starts.reduce((closest, other) => {
@@ -57,38 +67,46 @@ export function createGame(seed, rotation = 0, players = 2, engine = ENGINE) {
       shots: 0, bounces: 0, selfHits: 0, kills: 0, distance: 0,
     };
   });
-  return { engine, map, bins: wallBins(map), tanks, bullets: [], tick: 0, serial: 0, outcome: null, events: [], eliminations: [] };
+  const rules = engine === ENGINE ? RULES : OLD_RULES;
+  return { engine, rules, map, bins: wallBins(map), tanks, bullets: [], tick: 0, serial: 0,
+    settling: null, outcome: null, events: [], eliminations: [] };
 }
 
 function resolveWalls(game, tank) {
   const walls = game.bins[cellAt(game.map, tank.x, tank.y)];
+  const radius = game.rules.tankRadius;
   for (const w of walls) {
     const cx = Math.max(w.x1, Math.min(w.x2, tank.x));
     const cy = Math.max(w.y1, Math.min(w.y2, tank.y));
     const dx = tank.x - cx, dy = tank.y - cy, sq = dx * dx + dy * dy;
-    if (sq >= RULES.tankRadius ** 2) continue;
+    if (sq >= radius ** 2) continue;
     if (sq > 0) {
-      const offset = (RULES.tankRadius + 0.001) / Math.sqrt(sq) - 1;
+      const offset = (radius + 0.001) / Math.sqrt(sq) - 1;
       tank.x += dx * offset; tank.y += dy * offset;
     } else {
       const distances = [tank.x - w.x1, w.x2 - tank.x, tank.y - w.y1, w.y2 - tank.y];
       const side = distances.indexOf(Math.min(...distances));
-      if (side === 0) tank.x = w.x1 - RULES.tankRadius;
-      if (side === 1) tank.x = w.x2 + RULES.tankRadius;
-      if (side === 2) tank.y = w.y1 - RULES.tankRadius;
-      if (side === 3) tank.y = w.y2 + RULES.tankRadius;
+      if (side === 0) tank.x = w.x1 - radius;
+      if (side === 1) tank.x = w.x2 + radius;
+      if (side === 2) tank.y = w.y1 - radius;
+      if (side === 3) tank.y = w.y2 + radius;
     }
   }
 }
 
 function move(game, tank, input) {
+  const rules = game.rules;
   const thrust = ((input & 255) - 127) / 127;
   const steering = (((input >> 8) & 255) - 127) / 127;
+  const turnStep = rules.turnSpeed * HEADINGS / (TWO_PI * HZ);
   tank.headingDelta = Math.round(steering * turnStep);
   tank.heading = (tank.heading + tank.headingDelta) & (HEADINGS - 1);
-  const target = thrust * (thrust >= 0 ? RULES.speed : RULES.reverseSpeed);
-  const acceleration = 620 / HZ;
-  tank.speed = snap(tank.speed + Math.max(-acceleration, Math.min(acceleration, target - tank.speed)));
+  const target = thrust * (thrust >= 0 ? rules.speed : rules.reverseSpeed);
+  if (rules.acceleration === null) tank.speed = target;
+  else {
+    const acceleration = rules.acceleration / HZ;
+    tank.speed = snap(tank.speed + Math.max(-acceleration, Math.min(acceleration, target - tank.speed)));
+  }
   tank.x += cosine(tank.heading) * tank.speed / HZ;
   tank.y += sin[tank.heading] * tank.speed / HZ;
   resolveWalls(game, tank);
@@ -96,11 +114,12 @@ function move(game, tank, input) {
 }
 
 function separatePair(game, a, b) {
+  const diameter = game.rules.tankRadius * 2;
   for (let i = 0; i < 3; i++) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const distance = Math.hypot(dx, dy);
-    if (distance >= RULES.tankRadius * 2) break;
-    const overlap = (RULES.tankRadius * 2 - distance + 0.001) / 2;
+    if (distance >= diameter) break;
+    const overlap = (diameter - distance + 0.001) / 2;
     const nx = distance > 0 ? dx / distance : 1, ny = distance > 0 ? dy / distance : 0;
     a.x -= nx * overlap; a.y -= ny * overlap;
     b.x += nx * overlap; b.y += ny * overlap;
@@ -109,27 +128,33 @@ function separatePair(game, a, b) {
 }
 
 function fire(game, tank) {
-  if (tank.cooldown || game.bullets.filter(b => b.owner === tank.id).length >= RULES.maxShots) return;
+  const rules = game.rules;
+  if (tank.cooldown || game.bullets.filter(b => b.owner === tank.id).length >= rules.maxShots) return;
   const dx = cosine(tank.heading), dy = sin[tank.heading];
-  // The projectile starts inside its own hull and sweeps out through the muzzle.
-  // Firing into a nearby wall therefore rebounds on the near side of the wall.
-  const x = tank.x + dx * 7, y = tank.y + dy * 7;
+  let distance = rules.muzzleDistance;
+  if (game.engine === ENGINE) {
+    const barrier = wallHit(game.map.walls, tank.x, tank.y, dx * distance, dy * distance, rules.bulletRadius);
+    if (barrier) distance = Math.max(0, distance * barrier.t - 0.01);
+  }
+  const x = tank.x + dx * distance, y = tank.y + dy * distance;
   game.bullets.push({
-    id: ++game.serial, owner: tank.id, x, y, vx: dx * RULES.bulletSpeed, vy: dy * RULES.bulletSpeed,
+    id: ++game.serial, owner: tank.id, x, y, vx: dx * rules.bulletSpeed, vy: dy * rules.bulletSpeed,
     age: 0, bounces: 0, armed: false,
   });
-  tank.cooldown = RULES.cooldownTicks;
+  tank.cooldown = rules.cooldownTicks;
   tank.shots++;
   game.events.push({ type: 'fire', owner: tank.id, x, y });
 }
 
 function advanceBullet(game, shot, hits) {
-  const hitRadius = RULES.tankRadius + RULES.bulletRadius;
+  const { maxBounces, bulletLifeTicks, selfHitGraceTicks, bulletRadius, tankRadius } = game.rules;
+  const hitRadius = tankRadius + bulletRadius;
   let remaining = 1 / HZ;
-  while (remaining > 1e-9) {
+  // Zero-distance contacts at a wall seam leave the rest of this step for the next tick.
+  for (let contact = 0; remaining > 1e-9 && contact < 8; contact++) {
     const dx = shot.vx * remaining, dy = shot.vy * remaining;
     const walls = game.bins[cellAt(game.map, shot.x, shot.y)];
-    const wall = wallHit(walls, shot.x, shot.y, dx, dy, RULES.bulletRadius);
+    const wall = wallHit(walls, shot.x, shot.y, dx, dy, bulletRadius);
     let target = null, fraction = Infinity;
     for (const tank of game.tanks) {
       if (!tank.alive) continue;
@@ -145,6 +170,7 @@ function advanceBullet(game, shot, hits) {
         type: 'hit', owner: shot.owner, target: target.id, bounces: shot.bounces,
         x: shot.x + dx * fraction, y: shot.y + dy * fraction,
         vx: shot.vx, vy: shot.vy,
+        tankX: target.x, tankY: target.y, heading: target.heading,
         time: 1 / HZ - remaining + remaining * fraction,
       };
       game.events.push(event);
@@ -161,11 +187,14 @@ function advanceBullet(game, shot, hits) {
     if (wall.ny) shot.vy *= -1;
     shot.armed = true;
     game.events.push({ type: 'bounce', owner: shot.owner, x: shot.x, y: shot.y });
-    if (++shot.bounces > RULES.maxBounces) return false;
+    shot.bounces++;
+    if (maxBounces !== null && shot.bounces > maxBounces) return false;
     game.tanks[shot.owner].bounces++;
     remaining *= 1 - wall.t;
   }
-  return ++shot.age < RULES.bulletLifeTicks;
+  shot.age++;
+  if (selfHitGraceTicks !== null && shot.age >= selfHitGraceTicks) shot.armed = true;
+  return shot.age < bulletLifeTicks;
 }
 
 export function step(game, actions, legacySecond) {
@@ -207,11 +236,18 @@ export function step(game, actions, legacySecond) {
     }
     const survivors = alive.filter(tank => tank.alive);
     if (survivors.length <= 1) {
-      game.outcome = survivors.length ? { winner: survivors[0].id, reason: lastReason } : { winner: null, reason: 'mutual' };
+      const winner = survivors[0]?.id ?? null;
+      const reason = winner === null ? 'mutual' : lastReason;
+      if (game.rules.settleTicks === 0) game.outcome = { winner, reason };
+      else game.settling = Object.freeze({ winner, reason, until: game.tick + game.rules.settleTicks });
     }
   }
-  if (!game.outcome && game.tick >= RULES.tickLimit) {
-    game.outcome = { winner: null, reason: 'timeout' };
+  if (!game.outcome) {
+    if (game.settling && game.tick >= game.settling.until) {
+      game.outcome = { winner: game.settling.winner, reason: game.settling.reason };
+    } else if (!game.settling && game.tick >= game.rules.tickLimit) {
+      game.outcome = { winner: null, reason: 'timeout' };
+    }
   }
 }
 
@@ -224,18 +260,18 @@ export function observe(game) {
     const opponents = tanks.filter(tank => tank.alive && tank.id !== self.id);
     opponents.sort((a, b) => Math.hypot(a.x - self.x, a.y - self.y) - Math.hypot(b.x - self.x, b.y - self.y));
     return Object.freeze({
-      tick: game.tick, serial: game.serial, map: game.map, rules: RULES, self, enemy: opponents[0] ?? null,
-      enemies: Object.freeze(opponents), tanks, bullets, eliminations, outcome,
+      engine: game.engine, tick: game.tick, serial: game.serial, map: game.map, rules: game.rules, self, enemy: opponents[0] ?? null,
+      enemies: Object.freeze(opponents), tanks, bullets, eliminations, outcome, settling: game.settling,
     });
   });
 }
 
 // Bots can branch from the same observation using the real movement and ballistics.
-export function forkGame({ map, tanks, bullets, tick, serial, outcome, eliminations }) {
+export function forkGame({ engine, rules, map, tanks, bullets, tick, serial, outcome, settling, eliminations }) {
   return {
-    engine: ENGINE, map, bins: wallBins(map), tanks: tanks.map(tank => ({ ...tank })),
+    engine, rules, map, bins: wallBins(map), tanks: tanks.map(tank => ({ ...tank })),
     bullets: bullets.map(bullet => ({ ...bullet })), tick, serial,
-    outcome, events: [], eliminations: [...eliminations],
+    outcome, settling, events: [], eliminations: [...eliminations],
   };
 }
 
@@ -245,6 +281,7 @@ export function fingerprint(game) {
   for (const t of game.tanks) fields.push(t.x, t.y, t.heading, t.speed, t.cooldown, t.alive, t.shots, t.bounces, t.selfHits);
   for (const s of game.bullets) fields.push(s.id, s.owner, s.x, s.y, s.vx, s.vy, s.age, s.bounces, s.armed);
   if (game.engine !== LEGACY_ENGINE) fields.push(game.eliminations);
+  if (game.engine === ENGINE) fields.push(game.settling);
   let hash = 2166136261;
   const bytes = JSON.stringify(fields);
   for (let i = 0; i < bytes.length; i++) hash = Math.imul(hash ^ bytes.charCodeAt(i), 16777619);

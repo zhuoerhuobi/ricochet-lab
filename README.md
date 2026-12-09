@@ -60,7 +60,7 @@ export default function decide(obs, memory) {
 | `map` | `width/height`、`rows/cols/cell`、墙矩形 `walls`、通路邻接表 `links`、`spawns` 和地图种子。格子编号为 `row * cols + col`。 |
 | `bullets` | 在场弹丸的 ID、归属 `owner`、位置、速度、帧龄 `age`、反弹次数 `bounces` 和自伤激活状态 `armed`。 |
 | `tick`、`rules` | 当前帧号，以及物理频率、时限、弹速、最大在场弹数与反弹次数等规则。 |
-| `serial`、`eliminations`、`outcome` | 局内弹丸序号、淘汰记录和终局状态，供前向模拟延续场上状态。 |
+| `serial`、`eliminations`、`settling`、`outcome` | 局内弹丸序号、淘汰记录、残弹清算状态和终局结果。清算时最后存活的策略仍可决策，`enemy` 为 `null`，`enemies` 为空。 |
 
 ### 几何、寻路和前向模拟
 
@@ -75,18 +75,22 @@ export default function decide(obs, memory) {
 # 1v1，两份脚本版本在开赛时锁定
 npm run battle -- --tank gpt-astra --tank gemini-carbon --rounds 200 --seed 42017
 
-# 4 人混战，同一张图打 4 局并轮换出生位
+# 4 人混战，每局换图并轮换出生位
 npm run battle -- --tank gpt-astra --tank gpt-sol --tank gemini-carbon --tank gemini-neon --rounds 200 --seed 42017
 
 # 临时脚本试跑
 npm run battle -- --a ./agents/gemini-carbon.mjs --b ./bots/vector.mjs --rounds 20 --jobs 1
 ```
 
-可以在两个终端同时跑，也可以在大厅连续开赛。不同比赛有独立 ID、工作线程、战报和回放。CLI 直接打印战报路径和浏览器地址，`--jobs` 可控制单场并行工作线程数。比较胜率时，局数用参赛人数的整数倍，让每张图的出生位轮换完整。
+可以在两个终端同时跑，也可以在大厅连续开赛。不同比赛有独立 ID、工作线程、战报和回放。CLI 直接打印战报路径和浏览器地址，`--jobs` 可控制单场并行工作线程数。新版每局用新地图，并在各局间循环出生位顺序。比较策略时用固定种子重跑同一组局面。
 
 大厅把地图种子留空，或在命令行省略 `--seed`，每次开赛会抽取新种子。战报记下实际种子，填回去可以用相同规则重跑同一批地图和出生位。
 
-每发命中淘汰一辆。最后存活者赢，全部同帧出局或 45 秒到时判平。已经发出的弹丸在发射者出局后仍按引擎规则运动。每局战报记录淘汰帧、击毁、自伤、反弹、出生位和结果摘要。网页可逐帧重演并核对摘要，旧版 1v1 回放可直接打开。
+3.0 的基础炮弹和底盘比例参考坦克回廊。在 64 单位格子里，前进和倒车均为 80 单位/秒，转速 3 弧度/秒，弹速 120 单位/秒。每车最多 5 发同时在场，开火间隔 0.15 秒。弹丸在 10 秒内持续反弹，碰到己方炮弹照常淘汰，只有未反弹的新弹在前 0.25 秒享有出膛宽限。炮口贴墙时发射点限制在墙的近侧。[坦克回廊参数](https://github.com/AbyssWhalen/tank-trouble/blob/master/src/config.js) · [自伤与炮口代码](https://github.com/AbyssWhalen/tank-trouble/blob/master/src/bullet.js#L100)
+
+残弹结算参考 Killfield。只剩一辆时继续模拟 3 秒，存活者仍能移动；若又出局，从该次击毁重新计时，结果记平。每局重新生成迷宫，双车为 7×5 或 9×7 格，三至四车为 9×7 或 13×8 格，五至六车为 13×8 格。AI 联赛使用普通炮弹、2–6 车、60 Hz 物理和 45 秒批跑时限。击毁通过原创的车体碎片、烟尘和合成声音表现。[Killfield 结算参数](https://github.com/Cichlider/killfield/blob/main/engine/src/constants.rs#L28-L35)
+
+每局战报记录淘汰帧、击毁、自伤、反弹、出生位和结果摘要。网页可逐帧重演并核对摘要，1.0 和 2.0 的回放按各自规则重演。
 
 ## 本地 HTTP 接入
 
