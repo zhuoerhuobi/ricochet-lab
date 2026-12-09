@@ -27,14 +27,14 @@ export async function prepareBatch(options = {}) {
   }))) : await selectTanks(options.tank ?? DEFAULT_TANK_IDS);
   const startedAt = new Date().toISOString();
   const id = startedAt.replace(/[^0-9]/g, '').slice(0, 17) + '-' + randomUUID();
-  return { id, startedAt, rounds, seed, jobs, roster };
+  return { id, startedAt, engine: ENGINE, rounds, seed, jobs, roster };
 }
 
 export async function runBatch(options = {}) {
   return runPrepared(await prepareBatch(options));
 }
 
-export function makeReport({ id, startedAt, seed, jobs, mode }, bots, results, elapsedMs) {
+export function makeReport({ id, startedAt, engine = ENGINE, seed, jobs, mode }, bots, results, elapsedMs) {
   const wins = bots.map(() => 0);
   const totals = bots.map(() => ({ shots: 0, bounces: 0, selfHits: 0, kills: 0, distance: 0 }));
   const reasons = { direct: 0, ricochet: 0, self: 0, mutual: 0, timeout: 0 };
@@ -48,7 +48,7 @@ export function makeReport({ id, startedAt, seed, jobs, mode }, bots, results, e
   }
   const count = results.length;
   return {
-    id, engine: ENGINE, startedAt, seed, hz: HZ, count, jobs, mode, bots,
+    id, engine, startedAt, seed, hz: HZ, count, jobs, mode, bots,
     summary: { wins, draws: count - wins.reduce((sum, n) => sum + n, 0), reasons, totals, ticks, elapsedMs,
       ticksPerSecond: Math.round(ticks * 1000 / elapsedMs) },
     rounds: results,
@@ -74,7 +74,7 @@ export async function runPrepared(prepared, progress = () => {}) {
     const start = performance.now();
     const tasks = Array.from({ length: jobs }, (_, lane) => new Promise((complete, fail) => {
       const worker = new Worker(new URL('./duel-worker.mjs', import.meta.url), {
-        workerData: { lane, jobs, rounds, seed, roster, directory },
+        workerData: { lane, jobs, rounds, seed, roster, directory, engine: prepared.engine },
       });
       workers.push(worker);
       let expected = lane;

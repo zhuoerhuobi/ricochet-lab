@@ -1,6 +1,6 @@
 import { createGame, HZ } from '../engine/game.mjs';
 import { ArenaAudio } from './sound.mjs';
-import { COLORS, Field, HIT_EFFECT_TICKS, slotLabel } from './field.mjs';
+import { COLORS, Field, HIT_EFFECT_TICKS, controlStatus, slotLabel } from './field.mjs';
 
 const $ = id => document.getElementById(id);
 const matchId = new URL(location.href).searchParams.get('match');
@@ -36,6 +36,8 @@ function notice(text) {
 }
 
 function showResult(url) {
+  active = false;
+  audio.setPlaying(false);
   const link = $('live-replay');
   link.href = url; link.hidden = false;
   $('live-start').hidden = true;
@@ -69,12 +71,16 @@ function updateStatus(game) {
   else if (game.tanks[job.human].alive === false) status = '你已出局 · 观战中';
   else status = active ? '对战中' : '准备就绪';
   if ($('game-status').textContent !== status) $('game-status').textContent = status;
+  const point = controlStatus(game, job.bots), node = $('control-status');
+  if (node.textContent !== point) node.textContent = point;
+  node.hidden = !point;
   const occupied = game.tanks.map(() => 0);
   for (const bullet of game.bullets) occupied[bullet.owner]++;
   for (const tank of game.tanks) {
     $('driver-' + tank.id).classList.toggle('eliminated', !tank.alive);
-    const ammo = game.rules.maxShots - occupied[tank.id], node = $('ammo-' + tank.id);
-    const text = tank.alive ? '可用炮弹 ' + ammo + ' / ' + game.rules.maxShots : '已出局';
+    const capacity = tank.maxShots ?? game.rules.maxShots, node = $('ammo-' + tank.id);
+    const rank = tank.level ? tank.level + ' 级 · ' : '';
+    const text = rank + (tank.alive ? '可用炮弹 ' + (capacity - occupied[tank.id]) + ' / ' + capacity : '已出局');
     if (node.textContent !== text) node.textContent = text;
   }
 }
@@ -92,14 +98,13 @@ function frame(snapshot) {
   if (active || snapshot.outcome) $('live-start').hidden = true;
   else $('live-start').disabled = false;
   Object.assign(replay.game, snapshot);
-  let sound;
+  audio.setPlaying(active && !document.hidden);
   for (const event of snapshot.events) {
     if (event.eventId <= latestEvent) continue;
     latestEvent = event.eventId;
     replay.events.push(event);
-    if (sound !== 'hit') sound = event.type;
+    if (snapshot.tick - event.tick <= 6) audio.play(event, replay.game.map.width);
   }
-  if (sound) audio.play(sound);
   lastFrame = performance.now();
   updateStatus(replay.game);
   if (!animation) animation = requestAnimationFrame(draw);
@@ -145,23 +150,27 @@ document.addEventListener('keyup', event => {
   if (active && pressed.delete(event.code)) { event.preventDefault(); drive(); }
 });
 window.addEventListener('blur', release);
-document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+document.addEventListener('pointerdown', () => { if (active) audio.unlock(); }, { once: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) release();
+  audio.setPlaying(active && !document.hidden);
+});
 
 $('live-start').onclick = async () => {
   $('live-start').disabled = true;
+  audio.unlock();
   try {
     await request('/input', { start: true });
     active = true; $('live-start').hidden = true;
     $('board').focus({ preventScroll: true });
   } catch (error) { $('live-start').disabled = false; notice(error.message); }
 };
-$('live-sound').onclick = async () => {
-  try {
-    const enabled = await audio.toggle();
-    $('live-sound').setAttribute('aria-pressed', String(enabled));
-    $('live-sound').textContent = enabled ? '静音' : '开启音效';
-  } catch (error) { notice(error.message); }
-};
+function soundButton() {
+  $('live-sound').setAttribute('aria-pressed', String(audio.enabled));
+  $('live-sound').textContent = audio.enabled ? '静音' : '开启音效与音乐';
+}
+$('live-sound').onclick = () => { audio.toggle(); soundButton(); };
+soundButton();
 
 async function init() {
   if (!matchId) throw new Error('请从坦克大厅创建真人对局');
@@ -178,17 +187,18 @@ async function init() {
     frame(JSON.parse(event.data));
   });
   stream.addEventListener('done', event => {
-    active = false; stream.close(); showResult(JSON.parse(event.data).replay);
+    stream.close(); showResult(JSON.parse(event.data).replay);
   });
   stream.addEventListener('failed', event => {
-    active = false; stream.close(); notice(JSON.parse(event.data).error);
+    active = false; audio.setPlaying(false); stream.close(); notice(JSON.parse(event.data).error);
   });
   stream.onerror = async () => {
+    audio.setPlaying(false);
     notice('连接中断，正在重连…');
     try {
       const current = await request('');
       if (current.status === 'complete') { stream.close(); showResult(current.replay); notice(''); }
-      else if (current.status === 'failed') { stream.close(); notice(current.error); }
+      else if (current.status === 'failed') { active = false; stream.close(); notice(current.error); }
     } catch (error) {
       if (stream.readyState === EventSource.CLOSED) notice(error.message);
     }
@@ -196,6 +206,6 @@ async function init() {
 }
 
 window.render_game_to_text = () => JSON.stringify(replay ? {
-  tick: replay.game.tick, human: job.human, active, tanks: replay.game.tanks, outcome: replay.game.outcome,
+  tick: replay.game.tick, human: job.human, active, tanks: replay.game.tanks, controlPoint: replay.game.controlPoint, outcome: replay.game.outcome,
 } : { active: false, tick: 0 });
 void init().catch(error => notice(error.message));

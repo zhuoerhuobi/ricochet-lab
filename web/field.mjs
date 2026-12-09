@@ -22,9 +22,9 @@ function nameWithin(ctx, name, maxWidth) {
   return letters.join('') + '…';
 }
 
-function drawNameplate(ctx, label, x, y, size, font, color, slot) {
+function drawNameplate(ctx, label, x, y, size, font, color, slot, level, width) {
   const height = size + 4;
-  ctx.beginPath(); ctx.roundRect(x, y, label.width, height, 4);
+  ctx.beginPath(); ctx.roundRect(x, y, width, height, 4);
   ctx.fillStyle = '#10201ded'; ctx.fill();
   ctx.lineWidth = 1; ctx.strokeStyle = color + '85'; ctx.stroke();
 
@@ -46,6 +46,11 @@ function drawNameplate(ctx, label, x, y, size, font, color, slot) {
   }
   ctx.font = font; ctx.textAlign = 'left'; ctx.fillStyle = '#f1f4ed';
   ctx.fillText(label.text, left + size + 4, y + height / 2);
+  if (level > 1) {
+    ctx.fillStyle = level === 3 ? '#ffe29a' : '#a9f4e5';
+    ctx.textAlign = 'center';
+    ctx.fillText(level === 3 ? 'Ⅲ' : 'Ⅱ', x + label.width + size / 2 - 1, y + height / 2);
+  }
 }
 
 function line(ctx, x1, y1, x2, y2, color, width = 1) {
@@ -63,6 +68,51 @@ function polygon(ctx, points, color) {
 function circle(ctx, x, y, radius, color) {
   ctx.fillStyle = color;
   ctx.beginPath(); ctx.arc(x, y, radius, 0, TAU); ctx.fill();
+}
+
+export function controlStatus(game, bots) {
+  const p = game.controlPoint;
+  if (!p) return '';
+  const address = slotLabel(p.cell % game.map.cols) + (Math.floor(p.cell / game.map.cols) + 1);
+  let state = '待占领';
+  if (game.settling || game.outcome) state = '争夺结束';
+  else if (p.contested) state = '争夺中';
+  else if (p.occupant !== null) {
+    const pilot = bots[p.occupant].name;
+    const seconds = (Math.floor(p.heldTicks * 10 / HZ) / 10).toFixed(1);
+    state = game.tanks[p.occupant].level > p.level ? pilot + ' 驻守'
+      : pilot + ' 占领 ' + seconds + ' / ' + (game.rules.captureTicks / HZ) + ' 秒';
+  }
+  return (p.level === 1 ? 'Ⅰ' : 'Ⅱ') + ' 级据点 · ' + address + ' · ' + state;
+}
+
+function controlPad(ctx, game) {
+  const p = game.controlPoint, radius = game.rules.controlRadius;
+  const accent = p.level === 1 ? '#83e6d6' : '#ffd486';
+  const ring = p.contested ? '#ff9a6e' : COLORS[p.occupant] ?? accent;
+  ctx.save(); ctx.translate(p.x, p.y);
+  circle(ctx, 0, 1, radius, '#0d1a1ab8');
+  circle(ctx, 0, 0, radius - 2, accent + '1c');
+  ctx.lineWidth = 1.6; ctx.strokeStyle = ring;
+  ctx.beginPath(); ctx.arc(0, 0, radius, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = accent + '70'; ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.arc(0, 0, radius - 4.5, 0, TAU); ctx.stroke();
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(TAU / 4);
+    polygon(ctx, [-3, -radius + 1, 3, -radius + 1, 0, -radius + 6], accent);
+  }
+  polygon(ctx, [0,-12, 11,-5, 11,5, 0,12, -11,5, -11,-5], '#203634');
+  const rows = p.level;
+  for (let i = 0; i < rows; i++) {
+    const y = (i - (rows - 1) / 2) * 6;
+    polygon(ctx, [-7,y + 2, 0,y - 3, 7,y + 2, 7,y + 5, 0,y, -7,y + 5], accent);
+  }
+  if (p.heldTicks) {
+    ctx.lineWidth = 3.8; ctx.strokeStyle = ring;
+    ctx.beginPath(); ctx.arc(0, 0, radius - 2, -TAU / 4, TAU * (p.heldTicks / game.rules.captureTicks - 0.25));
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function buildFloor(ctx, map) {
@@ -136,6 +186,35 @@ function buildFloor(ctx, map) {
   }
 }
 
+function upgradedTurret(ctx, tank, p, recoil, spread) {
+  const triple = tank.level === 3;
+  // Box magazines sit over the rear tracks. The heavy turret has three distinct bores.
+  for (const side of [-1, 1]) {
+    ctx.save(); ctx.scale(1, side);
+    polygon(ctx, [-14,5, -10,4, 5,5, 10,8, 6,11, -11,11, -14,9], '#192821');
+    polygon(ctx, [-12,6, -8,5, 5,6, 8,8, 5,9.8, -11,9.8], p.shade);
+    line(ctx, -10, 6, 4, 6, p.rim, 1.2);
+    for (const x of [-10, -7, -4]) line(ctx, x, 7, x + 0.6, 9, '#e5be76', 1.35);
+    if (triple) {
+      polygon(ctx, [2,6, 10,6, 12,8, 6,10], p.paint);
+      line(ctx, 3, 7.2, 8, 7.2, '#ffe3a1', 1.25);
+      ctx.rotate(spread);
+      ctx.fillStyle = '#1b2824'; ctx.fillRect(2, 1.4, 17 - recoil, 3.4);
+      ctx.fillStyle = p.rim; ctx.fillRect(5, 1.9, 11 - recoil, 1.1);
+      ctx.fillStyle = '#aa9672'; ctx.fillRect(16 - recoil, 1.5, 3.4, 3);
+    }
+    ctx.restore();
+  }
+  polygon(ctx, [-8,-4, -3,-7.5, 5,-6.4, 10,-3, 10,3, 5,6.4, -3,7.5, -8,4], '#16221f');
+  polygon(ctx, [-6,-3, -2,-6, 5,-5, 8,-2.5, 8,2.5, 5,5, -2,6, -6,3], p.paint);
+  polygon(ctx, [-5,-3, -2,-5, 4,-4.5, 6,-2.5, -1,-2.2], p.light);
+  ctx.fillStyle = '#1f302b'; ctx.fillRect(4, -2.5, 17 - recoil, 5);
+  ctx.fillStyle = p.rim; ctx.fillRect(6, -1.7, 13 - recoil, 1.6);
+  ctx.fillStyle = triple ? '#e1c694' : p.light; ctx.fillRect(17.5 - recoil, -2.6, 4.2, 5.2);
+  ctx.fillStyle = '#24332f'; ctx.fillRect(20.4 - recoil, -1.5, 1.4, 3);
+  line(ctx, -3.6, -0.6, 0.5, -0.6, triple ? '#ffe5a2' : '#c8fae7', 2);
+}
+
 function tankArt(ctx, tank, fraction, rules) {
   const interpolation = tank.alive ? fraction : 0;
   const x = tank.x - tank.vx * interpolation / HZ, y = tank.y - tank.vy * interpolation / HZ;
@@ -163,10 +242,15 @@ function tankArt(ctx, tank, fraction, rules) {
   polygon(ctx, [-10,-6, 5.5,-6, 9,-4.4, -8,-4.4], p.light);
   ctx.fillStyle = '#314038'; ctx.fillRect(-8.5, -3, 3.2, 6);
   line(ctx, -7.2, -2, -7.2, 2, '#879286', 0.7);
+  const recoil = Math.max(0, (tank.cooldown - rules.cooldownTicks + 5) / 5) * 2;
+  if (tank.level >= 2) {
+    upgradedTurret(ctx, tank, p, recoil, rules.volleySpread);
+    ctx.restore();
+    return;
+  }
   circle(ctx, 0, 0.6, 6.4, '#35443a');
   circle(ctx, 0, -0.5, 5.8, p.rim);
   circle(ctx, 0.6, 0, 4.6, p.paint);
-  const recoil = Math.max(0, (tank.cooldown - rules.cooldownTicks + 5) / 5) * 2;
   ctx.fillStyle = '#24372f'; ctx.fillRect(3, -2.1, 14 - recoil, 4.2);
   ctx.fillStyle = p.light; ctx.fillRect(4, -1.8, 11.5 - recoil, 1.7);
   ctx.fillStyle = p.shade; ctx.fillRect(14 - recoil, -2.5, 4, 5);
@@ -304,6 +388,16 @@ function effects(ctx, replay, tick, art) {
   for (let i = lo - 1; i >= 0; i--) {
     const e = events[i], age = tick - e.tick;
     if (age >= HIT_EFFECT_TICKS) break;
+    if (e.type === 'upgrade' && age < 28) {
+      const progress = age / 28, reach = 11 + progress * 12;
+      ctx.save(); ctx.translate(e.x, e.y); ctx.globalAlpha = 1 - progress;
+      for (let side = 0; side < 4; side++) {
+        ctx.rotate(TAU / 4);
+        polygon(ctx, [-5,-reach, 0,-reach - 3, 5,-reach, 0,-reach + 0.5], e.level === 3 ? '#ffdb8f' : '#b6fff1');
+      }
+      ctx.restore();
+      continue;
+    }
     if (e.type === 'fire') {
       if (age > 3) continue;
       circle(ctx, e.x, e.y, 4 - age * 0.6, '#fff8c884');
@@ -374,21 +468,22 @@ export class Field {
     for (const tank of tanks) {
       if (!tank.alive) continue;
       const label = this.labels[tank.id];
+      const boxWidth = label.width + (tank.level >= 2 ? size + 1 : 0);
       const x = this.ox / dpr + (tank.x - tank.vx * fraction / HZ) * scale;
       const y = this.oy / dpr + (tank.y - tank.vy * fraction / HZ - 17) * scale - height;
-      placed.push({ id: tank.id, label, x: Math.max(2, Math.min(width - label.width - 2, x - label.width / 2)), y });
+      placed.push({ id: tank.id, level: tank.level, label, width: boxWidth, x: Math.max(2, Math.min(width - boxWidth - 2, x - boxWidth / 2)), y });
     }
     placed.sort((a, b) => b.y - a.y || a.id - b.id);
     for (let i = 0; i < placed.length; i++) {
       const box = placed[i];
       for (let j = 0; j < i; j++) {
         const other = placed[j];
-        if (box.x < other.x + other.label.width + 2 && other.x < box.x + box.label.width + 2 && box.y + height > other.y) {
+        if (box.x < other.x + other.width + 2 && other.x < box.x + box.width + 2 && box.y + height > other.y) {
           box.y = other.y - height - 2;
         }
       }
       box.y = Math.max(2, box.y);
-      drawNameplate(ctx, box.label, box.x, box.y, size, font, COLORS[box.id], slotLabel(box.id));
+      drawNameplate(ctx, box.label, box.x, box.y, size, font, COLORS[box.id], slotLabel(box.id), box.level, box.width);
     }
   }
 
@@ -415,6 +510,7 @@ export class Field {
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(this.layer, 0, 0);
     ctx.setTransform(this.scale, 0, 0, this.scale, this.ox, this.oy);
+    if (replay.game.controlPoint) controlPad(ctx, replay.game);
     for (const tank of replay.game.tanks) {
       if (tank.alive || replay.game.rules.settleTicks === 0) tankArt(ctx, tank, fraction, replay.game.rules);
     }

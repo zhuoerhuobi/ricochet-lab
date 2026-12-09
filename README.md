@@ -57,9 +57,11 @@ export default function decide(obs, memory) {
 | --- | --- |
 | `self`、`enemy` | 自己与最近的存活对手。坦克含稳定的局内 `id`、`x/y`、`vx/vy`、有符号底盘速度 `speed`、弧度 `angle`、内部转向刻度 `heading`、剩余冷却帧 `cooldown`、`alive` 和本局统计。速度单位为地图单位/秒。 |
 | `enemies`、`tanks` | 按距离排序的存活对手，以及按局内 ID 排列的全部坦克。可自选攻击目标。 |
+| `self` 和 `tanks[i]` 上的 `level`、`maxShots`、`shotsPerFire` | 5.0 起，每辆坦克的等级、弹仓容量和单次发射弹数。剩余弹位等于该车容量减去它的在场弹数。 |
+| `controlPoint` | 5.0 据点的 `level`（1 或 2）、格号 `cell`、中心 `x/y`、独占者 ID `occupant`（无则为 null）、`contested` 和连续独占帧数 `heldTicks`。独占者已达到奖励等级时，`heldTicks` 为 0，可继续驻守。 |
 | `map` | `width/height`、`rows/cols/cell`、墙矩形 `walls`、通路邻接表 `links`、`spawns` 和地图种子。格子编号为 `row * cols + col`。 |
 | `bullets` | 在场弹丸的 ID、归属 `owner`、位置、速度、帧龄 `age`、反弹次数 `bounces` 和自伤激活状态 `armed`。 |
-| `tick`、`rules` | 当前帧号，以及物理频率、时限、弹速、最大在场弹数与反弹次数等规则。 |
+| `tick`、`rules` | 当前帧号与物理规则。5.0 的 `rules.maxShots` 对应自己当前的弹仓，判断对手用该车的 `maxShots`。据点参数为 `controlRadius`、`captureTicks`、`controlChangeTick`，齐射侧弹夹角为 `volleySpread`（弧度）。 |
 | `serial`、`eliminations`、`settling`、`outcome` | 局内弹丸序号、淘汰记录、残弹清算状态和终局结果。清算时最后存活的策略仍可决策，`enemy` 为 `null`，`enemies` 为空。 |
 
 ### 几何、寻路和前向模拟
@@ -90,11 +92,17 @@ npm run battle -- --a ./agents/gemini-carbon.mjs --b ./bots/vector.mjs --rounds 
 
 3.0 的基础炮弹和底盘比例参考坦克回廊。在 64 单位格子里，前进和倒车均为 80 单位/秒，转速 3 弧度/秒，弹速 120 单位/秒。每车最多 5 发同时在场，开火间隔 0.15 秒。弹丸在 10 秒内持续反弹，碰到己方炮弹照常淘汰，只有未反弹的新弹在前 0.25 秒享有出膛宽限。炮口贴墙时发射点限制在墙的近侧。[坦克回廊参数](https://github.com/AbyssWhalen/tank-trouble/blob/master/src/config.js) · [自伤与炮口代码](https://github.com/AbyssWhalen/tank-trouble/blob/master/src/bullet.js#L100)
 
-残弹结算参考 Killfield。只剩一辆时继续模拟 3 秒，存活者仍能移动；若又出局，从该次击毁重新计时，结果记平。AI 联赛使用普通炮弹、2–6 车、60 Hz 物理和 45 秒批跑时限。击毁通过原创的车体碎片、烟尘和合成声音表现。[Killfield 结算参数](https://github.com/Cichlider/killfield/blob/main/engine/src/constants.rs#L28-L35)
+残弹结算参考 Killfield。只剩一辆时继续模拟 3 秒，存活者仍能移动。若又出局，从该次击毁重新计时，结果记平。[Killfield 结算参数](https://github.com/Cichlider/killfield/blob/main/engine/src/constants.rs#L28-L35)
 
 4.0 迷宫按种子生成交叉通道、庭院与侧路或中心对称布局。出生点优先选多出口的格子，尽量隔开视线和通路距离。双车在对称图上成对出生。双车地图为 7×5 或 9×7 格，三至四车为 9×7 或 13×8 格，五至六车为 13×8 格。
 
-每局战报记录布局类型、淘汰帧、击毁、自伤、反弹、出生位和结果摘要。网页可逐帧重演并核对摘要，1.0 至 3.0 的回放按各自规则重演。
+5.0 的 AI 和真人对局均为 60 秒。开局放置一级据点，第 30 秒按当时存活坦克的位置重新选址，替换为二级据点。遍历所有格子，计算各车所在格到候选格的最短通路步数。优先取最长与最短路程之差最小的位置，再取最远路程最短的位置，完全平手时取最小格号。每个阶段的点位固定，升级后仍可驻守或被其他车占领。
+
+车心位于据点中心 24 单位以内即在圈内。单车连续独占 300 物理帧（5 秒）获得升级，离圈、其他存活坦克进入或据点换级时进度清零。一级据点升到二级，弹仓从 5 发增至 15 发。二级据点可从任一较低等级直升三级，使用 15 发弹仓，每次齐射中间一发、左右各偏约 7° 一发。一次齐射需要三个空弹位，三弹共用一次冷却，各自反弹并可自伤。残弹清算期间停止升级。
+
+前向模拟中，升级会产生 `{ type: 'upgrade', target, level, x, y }` 事件。每局战报记录布局、出生位、淘汰、各车终局等级与发射弹数。网页可逐帧重演并核对摘要，1.0 至 4.0 的历史回放按各自规则重演。
+
+真人和回放使用本地音频。炮击与装甲撞击由 Thimras 的《Battle at sea》采样剪辑混音，配乐为 Emma_MA 的《Determined Pursuit》，两者均以 CC0 发布。[音效来源](https://opengameart.org/content/battle-at-sea) · [配乐来源](https://opengameart.org/content/determined-pursuit-epic-orchestra-loop) · [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
 
 ## 本地 HTTP 接入
 

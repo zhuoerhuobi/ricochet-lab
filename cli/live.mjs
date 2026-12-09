@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ENGINE, packAction } from '../engine/game.mjs';
+import { packAction } from '../engine/game.mjs';
 import { makeReport, prepareBatch, publishReport } from './battle.mjs';
 import { RUNS } from './paths.mjs';
 import { InputError } from './tanks.mjs';
@@ -19,13 +19,13 @@ export async function launchLive(body, failJob) {
     throw new InputError('请从参赛坦克中选择一辆由你驾驶');
   }
   const prepared = await prepareBatch({ tank: body.tanks, rounds: 1, seed: body.seed, jobs: 1 });
-  const { id, seed, startedAt, roster } = prepared, human = body.tanks.indexOf(body.human);
+  const { id, seed, engine, startedAt, roster } = prepared, human = body.tanks.indexOf(body.human);
   const bots = roster.map(({ script, ...metadata }, side) => side === human
     ? { id: metadata.id, name: metadata.name, avatar: metadata.avatar, control: 'human' }
     : metadata);
-  const job = { id, seed, startedAt, mode: 'human', engine: ENGINE, human, bots,
+  const job = { id, seed, startedAt, mode: 'human', engine, human, bots,
     count: 1, done: 0, status: 'running', play: '/play.html?match=' + id };
-  const worker = new Worker(new URL('./live-worker.mjs', import.meta.url), { workerData: { seed, roster, human } });
+  const worker = new Worker(new URL('./live-worker.mjs', import.meta.url), { workerData: { seed, roster, human, engine } });
   const room = { job, worker, streams: new Set(), frame: null, started: false, inputSequence: -1 };
   rooms.set(id, room);
   let ending = false;

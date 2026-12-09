@@ -2,8 +2,8 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { HZ, IDLE } from '../engine/game.mjs';
 import { advanceRound, finishRound, prepareRound } from './simulation.mjs';
 
-const { roster, seed, human } = workerData;
-const sim = await prepareRound(roster, seed, 0, human);
+const { roster, seed, human, engine } = workerData;
+const sim = await prepareRound(roster, seed, 0, human, engine);
 const game = sim.game;
 const tickMs = 1000 / HZ;
 let timer, started, last, carry = 0, movement = IDLE, fire = false;
@@ -11,9 +11,9 @@ let recent = [];
 let eventId = 0;
 
 function sendFrame() {
-  const { tick, tanks, bullets, settling, outcome } = game;
+  const { tick, tanks, bullets, controlPoint, settling, outcome } = game;
   recent = recent.filter(event => event.tick >= tick - HZ);
-  parentPort.postMessage({ type: 'frame', frame: { tick, tanks, bullets, settling, outcome, events: recent } });
+  parentPort.postMessage({ type: 'frame', frame: { tick, tanks, bullets, controlPoint, settling, outcome, events: recent } });
 }
 
 function advance() {

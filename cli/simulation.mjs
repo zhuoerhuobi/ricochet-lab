@@ -26,9 +26,9 @@ function decision(bot, view) {
   }
 }
 
-export async function prepareRound(roster, baseSeed, index, human = -1) {
+export async function prepareRound(roster, baseSeed, index, human = -1, engine = ENGINE) {
   const seed = pairSeed(baseSeed, index), rotation = index % roster.length;
-  const game = createGame(seed, rotation, roster.length);
+  const game = createGame(seed, rotation, roster.length, engine);
   const bots = await Promise.all(roster.map((entry, side) => side === human
     ? { name: entry.name } : loadBot(entry, index, side, seed ^ pairSeed(0xb46d, side))));
   return { index, game, seed, rotation, human, bots, inputs: [], actions: bots.map(() => IDLE) };
@@ -55,7 +55,7 @@ export function finishRound({ game, index, seed, rotation, bots, inputs }) {
   const round = {
     id: index + 1, seed, rotation, mapStyle: game.map.style, ticks: game.tick, ...game.outcome, digest: fingerprint(game),
     eliminations: game.eliminations,
-    stats: game.tanks.map(t => ({ shots: t.shots, bounces: t.bounces, selfHits: t.selfHits, kills: t.kills, distance: Math.round(t.distance) })),
+    stats: game.tanks.map(t => ({ level: t.level, shots: t.shots, bounces: t.bounces, selfHits: t.selfHits, kills: t.kills, distance: Math.round(t.distance) })),
   };
-  return { round, names, replay: { engine: ENGINE, ...round, bots: names, inputs } };
+  return { round, names, replay: { engine: game.engine, ...round, bots: names, inputs } };
 }

@@ -280,6 +280,15 @@ aside {
   justify-content: space-between;
   border-bottom: 1px solid #2d3c35;
 }
+.control-status {
+  flex: none;
+  padding: 5px 16px;
+  background: #172721;
+  color: #c6daca;
+  font: 600 12px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 .round-label {
   gap: 10px;
 }

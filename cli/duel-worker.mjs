@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { advanceRound, finishRound, prepareRound } from './simulation.mjs';
 
 async function duel(index) {
-  const { seed: baseSeed, roster, directory } = workerData;
-  const sim = await prepareRound(roster, baseSeed, index);
+  const { seed: baseSeed, roster, directory, engine } = workerData;
+  const sim = await prepareRound(roster, baseSeed, index, -1, engine);
   while (!sim.game.outcome) advanceRound(sim);
   const { round, names, replay } = finishRound(sim);
   await writeFile(join(directory, 'replays', round.id + '.json'), JSON.stringify(replay));

@@ -1,6 +1,6 @@
 import { HZ, radians } from '../engine/game.mjs';
 import { Replay } from '../engine/replay.mjs';
-import { COLORS, Field, HIT_EFFECT_TICKS, slotLabel } from './field.mjs';
+import { COLORS, Field, HIT_EFFECT_TICKS, controlStatus, slotLabel } from './field.mjs';
 import { ArenaAudio } from './sound.mjs';
 
 const $ = id => document.getElementById(id);
@@ -94,7 +94,7 @@ function fillReport() {
   for (const [label, values] of [
     ['胜率', summary.wins.map(n => (n / count * 100).toFixed(1) + '%')],
     ...(report.engine === '1.0' ? [] : [['击毁对手', summary.totals.map(v => number.format(v.kills))]]),
-    ['开火总数', summary.totals.map(v => number.format(v.shots))],
+    ['发射弹数', summary.totals.map(v => number.format(v.shots))],
     ['弹墙次数', summary.totals.map(v => number.format(v.bounces))],
     ['自伤出局', summary.totals.map(v => number.format(v.selfHits))],
     ['场均移动距离', summary.totals.map(v => number.format(Math.round(v.distance / count)))],
@@ -124,7 +124,12 @@ function fillReport() {
     const metadata = bot.control === 'human' ? '真人键盘' : bot.id ? bot.id + ' · ' + bot.sha256.slice(0, 7) : bot.file;
     text.append(element('strong', '', bot.name), element('small', '', metadata));
     if (bot.sha256) text.title = bot.file + ' · ' + bot.sha256;
-    data.append('开火 ', shots, element('br'), '反弹 ', bounces);
+    data.append('发射 ', shots, element('br'), '反弹 ', bounces);
+    if (report.rounds[0]?.stats?.[side]?.level) {
+      const loadout = element('small', 'loadout');
+      loadout.id = 'loadout-' + side;
+      data.append(loadout);
+    }
     const badge = element('span', 'insignia', slotLabel(side));
     if (bot.avatar) {
       const image = element('img');
@@ -178,6 +183,8 @@ function selectListRow(scroll) {
 function setPlaying(on) {
   cancelAnimationFrame(frame); lastTime = null; carry = 0;
   playing = Boolean(on && replay && view === 'replay');
+  audio.setPlaying(playing);
+  if (playing) audio.unlock();
   if (playing && replay.game.tick >= replay.record.ticks) replay.seek(0);
   if (playing) frame = requestAnimationFrame(animate);
   updateControls();
@@ -206,14 +213,23 @@ function updateControls(force = false) {
         '  /  座位轮换 ' + (record.rotation ?? Number(record.swapped)) + '  /  校验 ' + record.digest;
   }
   const time = stamp(game.tick);
+  const status = controlStatus(game, report.bots), objective = $('control-status');
+  if (objective.textContent !== status) objective.textContent = status;
+  objective.hidden = !status;
   if ($('position').textContent !== time) $('position').textContent = time;
   $('timeline').value = game.tick;
   $('timeline').setAttribute('aria-valuetext', clock(game.tick) + ' / ' + clock(record.ticks));
   $('timeline').style.setProperty('--progress', (100 * game.tick / record.ticks) + '%');
+  const occupied = game.tanks.map(() => 0);
+  for (const shot of game.bullets) occupied[shot.owner]++;
   for (const tank of game.tanks) {
     const shots = $('shots-' + tank.id), bounces = $('bounces-' + tank.id);
     if (shots.textContent !== String(tank.shots)) shots.textContent = tank.shots;
     if (bounces.textContent !== String(tank.bounces)) bounces.textContent = tank.bounces;
+    if (tank.level) {
+      const node = $('loadout-' + tank.id), text = tank.level + ' 级 · 弹仓 ' + (tank.maxShots - occupied[tank.id]) + '/' + tank.maxShots;
+      if (node && node.textContent !== text) node.textContent = text;
+    }
     $('pilot-' + tank.id).classList.toggle('eliminated', !tank.alive);
   }
   displayed.replay = replay; displayed.tick = game.tick; displayed.settling = game.settling;
@@ -223,12 +239,10 @@ function updateControls(force = false) {
 function advance(ms) {
   if (!playing) return;
   carry += ms * HZ * speed / 1000;
-  let sound;
   while (carry >= 1 && !replay.game.outcome) {
     replay.next(); carry--;
-    for (const e of replay.game.events) if (sound !== 'hit') sound = e.type;
+    for (const event of replay.game.events) audio.play(event, replay.game.map.width);
   }
-  if (sound) audio.play(sound);
   if (replay.game.outcome) {
     setPlaying(false);
     field.draw(replay, 0, 0);
@@ -304,11 +318,14 @@ $('speed').onclick = () => {
   speed = speeds[(speeds.indexOf(speed) + 1) % speeds.length];
   $('speed').textContent = speed + '×'; $('speed').setAttribute('aria-label', '播放速度 ' + speed + ' 倍');
 };
-$('sound').onclick = async () => {
-  const muted = !await audio.toggle();
-  $('sound').setAttribute('aria-pressed', String(!muted)); $('sound').querySelector('.sound-wave').textContent = muted ? '×' : '))';
-  $('sound').title = muted ? '开启音效' : '静音'; $('sound').setAttribute('aria-label', $('sound').title);
-};
+function soundButton() {
+  $('sound').setAttribute('aria-pressed', String(audio.enabled));
+  $('sound').querySelector('.sound-wave').textContent = audio.enabled ? '))' : '×';
+  $('sound').title = audio.enabled ? '静音' : '开启音效与音乐';
+  $('sound').setAttribute('aria-label', $('sound').title);
+}
+$('sound').onclick = () => { audio.toggle(); soundButton(); };
+soundButton();
 $('rounds').onclick = event => {
   const button = event.target.closest('[data-round]');
   if (button) selectRound(Number(button.dataset.round), 'replay', true);
@@ -331,9 +348,10 @@ window.advanceTime = ms => advance(Math.max(0, ms));
 window.render_game_to_text = () => JSON.stringify(replay ? {
   view, round: roundId, count: report.count, tick: replay.game.tick, ticks: replay.record.ticks, playing, speed,
   coordinates: 'origin upper left; +x right, +y down', map: replay.record.seed, swapped: replay.record.swapped,
-  tanks: replay.game.tanks.map(t => ({ id: t.id, x: t.x, y: t.y, angle: radians(t.heading), alive: t.alive, shots: t.shots, cooldown: t.cooldown })),
+  tanks: replay.game.tanks.map(t => ({ id: t.id, x: t.x, y: t.y, angle: radians(t.heading), alive: t.alive, level: t.level,
+    maxShots: t.maxShots, shotsPerFire: t.shotsPerFire, shots: t.shots, cooldown: t.cooldown })),
   bullets: replay.game.bullets, outcome: replay.game.outcome, digest: replay.record.digest,
-  settling: replay.game.settling,
+  settling: replay.game.settling, controlPoint: replay.game.controlPoint,
 } : { view: 'loading' });
 
 async function init() {
