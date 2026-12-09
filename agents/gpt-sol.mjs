@@ -9,6 +9,7 @@ const HOLD = { move: 0, turn: 0, fire: false };
 const STEERING = [-1, -0.5, 0, 0.5, 1];
 const TURN_TICKS = 22;
 const SHOT_TICKS = 86;
+const HEADING_ANGLE = Math.PI / 2048;
 
 function angleTo(from, to) {
   return Math.atan2(to.y - from.y, to.x - from.x);
@@ -36,7 +37,7 @@ function distancesFrom(map, memory, goal) {
   return lengths;
 }
 
-function chooseOpponent(obs, memory) {
+function chooseOpponent(obs, memory, activeShots) {
   const { self, map, rules, enemies } = obs;
   const here = cellAt(map, self.x, self.y);
   const opponents = enemies.map(tank => {
@@ -44,31 +45,97 @@ function chooseOpponent(obs, memory) {
     const visible = canSee(map, self, tank, rules.bulletRadius);
     const lengths = distancesFrom(map, memory, cellAt(map, tank.x, tank.y));
     const facingUs = Math.abs(shortestAngle(angleTo(tank, self) - tank.angle));
-    const cost = visible ? gap + 16 * Math.cos(facingUs) : 55 + map.cell * lengths[here];
-    return { tank, visible, gap, lengths, cost: cost - (tank.id === memory.target ? 14 : 0) };
+    const shotsPerFire = tank.shotsPerFire ?? 1;
+    const loaded = activeShots[tank.id] + shotsPerFire <= (tank.maxShots ?? rules.maxShots);
+    const readiness = loaded ? (tank.cooldown <= rules.decisionTicks ? 1 : 0.72) : 0.2;
+    const spread = shotsPerFire > 1 ? Math.tan(rules.volleySpread) : 0;
+    const cost = visible ? gap + (18 + 100 * spread) * Math.cos(facingUs) : 55 + map.cell * lengths[here];
+    return {
+      tank, visible, gap, lengths, readiness, spread, barrelX: Math.cos(tank.angle), barrelY: Math.sin(tank.angle),
+      cost: cost - (tank.id === memory.target ? 14 : 0),
+    };
   });
   const target = opponents.reduce((best, foe) => !best || foe.cost < best.cost ? foe : best, null);
   memory.target = target?.tank.id;
   return { target, opponents };
 }
 
-function routePoint({ self, map, rules }, { tank, lengths }) {
+function routePoint({ self, map, rules }, goal, lengths) {
   const here = cellAt(map, self.x, self.y);
   const clearance = rules.tankRadius + 0.6;
+  if (distance(self, goal) <= 2.6 * map.cell && canSee(map, self, goal, clearance)) return goal;
   let point = centerOf(map, here), cell = here;
   // Keep the farthest clear center on the route, so open junctions allow a diagonal cut.
   for (let look = 0; look < 3 && lengths[cell] > 0; look++) {
-    const next = map.links[cell].reduce((best, neighbor) => {
-      if (lengths[neighbor] >= lengths[cell]) return best;
-      if (best === null || lengths[neighbor] < lengths[best]) return neighbor;
-      return map.links[neighbor].length > map.links[best].length ? neighbor : best;
-    }, null);
-    const center = centerOf(map, next);
-    if (!canSee(map, self, center, clearance)) break;
-    point = center;
+    let next = null;
+    for (const neighbor of map.links[cell]) {
+      if (lengths[neighbor] >= lengths[cell]) continue;
+      if (next !== null && map.links[neighbor].length <= map.links[next].length) continue;
+      const center = centerOf(map, neighbor);
+      if (!canSee(map, self, center, clearance)) continue;
+      next = neighbor;
+      point = center;
+    }
+    if (next === null) break;
     cell = next;
   }
-  return cell === here && lengths[here] === 0 && canSee(map, self, tank, clearance) ? tank : point;
+  return point;
+}
+
+function gunExposure({ map, rules }, opponents, point) {
+  let exposure = 0;
+  const hitRadius = rules.tankRadius + rules.bulletRadius;
+  for (const foe of opponents) {
+    if (foe.gap > 230) continue;
+    const dx = point.x - foe.tank.x, dy = point.y - foe.tank.y;
+    const forward = dx * foe.barrelX + dy * foe.barrelY;
+    if (forward < rules.muzzleDistance - hitRadius || forward > 170) continue;
+    const width = hitRadius + forward * (0.13 + foe.spread);
+    const side = Math.abs(dy * foe.barrelX - dx * foe.barrelY);
+    if (side >= width || !canSee(map, foe.tank, point, rules.bulletRadius)) continue;
+    exposure += (1 - side / width) * (1 - forward / 220) * foe.readiness * (foe.spread ? 64 : 46);
+  }
+  return exposure;
+}
+
+function captureGoal(obs, memory, opponents) {
+  const { self, rules, tick, map, controlPoint } = obs;
+  if (!controlPoint || self.level > controlPoint.level) return null;
+  const here = cellAt(map, self.x, self.y);
+  const lengths = distancesFrom(map, memory, controlPoint.cell);
+  const held = controlPoint.occupant === self.id ? controlPoint.heldTicks : 0;
+  const gap = distance(self, controlPoint);
+  const direct = gap <= 2.6 * map.cell && canSee(map, self, controlPoint, rules.tankRadius);
+  const path = direct ? gap : Math.max(gap, lengths[here] * map.cell);
+  const travel = Math.max(0, path - rules.controlRadius) * rules.hz / rules.speed;
+  const deadline = controlPoint.level === 1 ? rules.controlChangeTick : rules.tickLimit;
+  const holdLeft = rules.captureTicks - held;
+  const canUpgrade = tick + travel + holdLeft <= deadline;
+  const canContest = controlPoint.occupant !== null && controlPoint.occupant !== self.id
+    && tick + travel < Math.min(deadline, tick + rules.captureTicks - controlPoint.heldTicks)
+    && controlPoint.heldTicks > 0;
+  if (!canUpgrade && !canContest) return null;
+
+  let anchor = controlPoint;
+  if (gap < 2 * map.cell) {
+    let best = Infinity;
+    function consider(point) {
+      const score = 1.35 * gunExposure(obs, opponents, point) + 0.23 * distance(self, point);
+      if (score >= best) return;
+      best = score;
+      anchor = point;
+    }
+    if (held && gap < rules.controlRadius - 2) consider({ x: self.x, y: self.y });
+    const offset = rules.controlRadius * 0.55;
+    for (const dx of [-offset, 0, offset]) {
+      for (const dy of [-offset, 0, offset]) {
+        const point = { x: controlPoint.x + dx, y: controlPoint.y + dy };
+        if (!canSee(map, controlPoint, point, rules.tankRadius + 0.6)) continue;
+        consider(point);
+      }
+    }
+  }
+  return { center: controlPoint, anchor, lengths, held };
 }
 
 function drift({ map, rules }, tank, seconds) {
@@ -85,7 +152,12 @@ function attackAngles(obs, opponents) {
     const angle = angleTo(self, point);
     const yaw = Math.abs(shortestAngle(angle - self.angle));
     const time = Math.max(0, length - rules.muzzleDistance) / rules.bulletSpeed;
-    angles.push({ angle, cost: time + yaw * 0.18 + (bank ? 0.19 : 0) });
+    const cost = time + yaw * 0.18 + (bank ? 0.19 : 0);
+    angles.push({ angle, cost });
+    if (self.shotsPerFire > 1) {
+      angles.push({ angle: angle - rules.volleySpread, cost: cost + 0.07 });
+      angles.push({ angle: angle + rules.volleySpread, cost: cost + 0.07 });
+    }
   }
 
   const range = rules.muzzleDistance + SHOT_TICKS * rules.bulletSpeed / rules.hz;
@@ -129,7 +201,7 @@ function attackAngles(obs, opponents) {
 }
 
 function traceBullet(obs, bullet) {
-  const state = forkGame({ ...obs, bullets: [bullet] });
+  const state = forkGame({ ...obs, bullets: [bullet], controlPoint: null });
   // Precompute an unobstructed-by-tanks trajectory. Each frame checks which rounds still exist.
   for (const tank of state.tanks) tank.alive = false;
   state.settling = null;
@@ -177,31 +249,44 @@ function closestApproachSquared(before, tank, points, index) {
   return (dx + vx * t) ** 2 + (dy + vy * t) ** 2;
 }
 
-function drivingPlan(obs, target, angles) {
+function followPoint({ self, rules }, point, aim) {
+  const gap = distance(self, point);
+  const traveling = gap >= 3;
+  let yaw = shortestAngle((traveling ? angleTo(self, point) : aim ?? self.angle) - self.angle);
+  const direction = traveling && Math.abs(yaw) > Math.PI / 2 ? -1 : 1;
+  if (direction < 0) yaw = shortestAngle(yaw + Math.PI);
+  const speed = traveling ? clamp(gap / 40, 0, 1) * Math.max(0, Math.cos(yaw)) : 0;
+  const turn = clamp(yaw * 3.8, -1, 1);
+  const turnTicks = Math.max(rules.decisionTicks, Math.round(Math.abs(yaw / (turn || 1)) * rules.hz / rules.turnSpeed));
+  return { action: { move: direction * speed, turn }, point, aim, turnTicks };
+}
+
+function drivingPlan(obs, target, angles, control) {
   const { self, map, rules, enemies } = obs;
   if (!target) return { action: HOLD, turnTicks: TURN_TICKS };
+  if (control) {
+    const point = routePoint(obs, control.anchor, control.lengths);
+    const approach = routePoint(obs, target.tank, target.lengths);
+    const watching = angles[0]?.angle ?? angleTo(self, distance(self, approach) > 4 ? approach : target.tank);
+    return { ...followPoint(obs, point, watching), control };
+  }
   if (target.visible && target.gap < 175) {
-    const range = map.cell * (enemies.length > 1 ? 1.34 : 1.17);
+    const outgunned = target.spread && !(self.shotsPerFire > 1);
+    const late = rules.tickLimit - obs.tick < 9 * rules.hz;
+    const range = map.cell * (outgunned ? 1.63 : enemies.length > 1 ? 1.36 : 1.24) - (late && !outgunned ? 12 : 0);
     const aim = angles[0]?.angle ?? angleTo(self, target.tank);
     const yaw = shortestAngle(aim - self.angle);
     const radial = Math.cos(angleTo(self, target.tank) - self.angle);
     const move = clamp((target.gap - range) / 47, -1, 1) * radial;
     return { action: { move, turn: clamp(yaw * 3.8, -1, 1) }, range, aim, turnTicks: 14 };
   }
-  const point = routePoint(obs, target);
-  let yaw = shortestAngle(angleTo(self, point) - self.angle);
-  const direction = Math.abs(yaw) > Math.PI / 2 ? -1 : 1;
-  if (direction < 0) yaw = shortestAngle(yaw + Math.PI);
-  const speed = clamp(distance(self, point) / 30, 0, 1) * Math.max(0, Math.cos(yaw));
-  const turn = clamp(yaw * 3.8, -1, 1);
-  const turnTicks = Math.max(rules.decisionTicks, Math.round(Math.abs(yaw / (turn || 1)) * rules.hz / rules.turnSpeed));
-  return { action: { move: direction * speed, turn }, point, aim: angles[0]?.angle, turnTicks };
+  return followPoint(obs, routePoint(obs, target.tank, target.lengths), angles[0]?.angle);
 }
 
-function positionScore(obs, plan, target, opponents, tank) {
+function positionScore(obs, plan, target, tank) {
   const { self, map } = obs;
   if (!target) return -0.16 * distance(self, tank);
-  const heading = tank.heading * (Math.PI / 2048);
+  const heading = tank.heading * HEADING_ANGLE;
   let score;
   if (plan.point) {
     const yaw = Math.abs(shortestAngle(angleTo(tank, plan.point) - heading));
@@ -212,33 +297,47 @@ function positionScore(obs, plan, target, opponents, tank) {
     score = -0.69 * Math.abs(gap - plan.range) - Math.max(0, 44 - gap) * 1.4;
   }
   if (plan.aim !== undefined) score -= Math.abs(shortestAngle(plan.aim - heading)) * (plan.point ? 5 : 17);
-  if (map.links[cellAt(map, tank.x, tank.y)].length === 1) score -= 4;
-  for (const foe of opponents) {
-    if (!foe.visible || foe.gap > 164) continue;
-    const enemy = foe.tank;
-    const dx = tank.x - enemy.x, dy = tank.y - enemy.y;
-    const front = dx * Math.cos(enemy.angle) + dy * Math.sin(enemy.angle);
-    const side = Math.abs(dy * Math.cos(enemy.angle) - dx * Math.sin(enemy.angle));
-    if (front > 18 && front < 150) score -= Math.max(0, 23 - side) * 0.52;
-  }
+  if (!plan.control && map.links[cellAt(map, tank.x, tank.y)].length === 1) score -= 4;
   return score;
+}
+
+function coast(tank, rules, fraction = 1) {
+  const topSpeed = tank.speed < 0 ? rules.reverseSpeed : rules.speed;
+  return packAction({ move: fraction * tank.speed / topSpeed });
 }
 
 function driveScore(obs, plan, target, opponents, candidate, tracks, horizon) {
   const { self, rules } = obs;
-  const sim = forkGame({ ...obs, bullets: [] });
-  for (const tank of sim.tanks) if (tank.id !== self.id) tank.alive = false;
+  const sim = forkGame({ ...obs, bullets: [], controlPoint: null });
+  const nearHull = 2 * (rules.tankRadius + Math.max(rules.speed, rules.reverseSpeed) * rules.decisionTicks / rules.hz) + 2;
+  const actions = sim.tanks.map(other => {
+    if (other.id === self.id) return IDLE;
+    if (other.alive && distance(self, other) < nearHull) return coast(other, rules);
+    other.alive = false;
+    return IDLE;
+  });
   const tank = sim.tanks[self.id];
   const turning = candidate.input;
   const straight = packAction({ move: candidate.action.move });
-  const actions = sim.tanks.map(() => IDLE);
   const radius = rules.tankRadius + rules.bulletRadius;
   const buffer = radius + 10;
   let peak = 0, accumulated = 0, firstHit = Infinity;
+  let exposed = 0, worstExposure = 0, samples = 0;
+  let heldFrames = 0, stayedInside = true;
   let before = { x: tank.x, y: tank.y };
   for (let frame = 1; frame <= horizon; frame++) {
     actions[self.id] = frame <= candidate.turnTicks ? turning : straight;
     step(sim, actions);
+    if (plan.control) {
+      if (distance(tank, plan.control.center) <= rules.controlRadius) heldFrames++;
+      else { heldFrames = 0; stayedInside = false; }
+    }
+    if (target && (frame === rules.decisionTicks || frame === horizon || frame % 12 === 0)) {
+      const pressure = gunExposure(obs, opponents, tank);
+      exposed += pressure;
+      worstExposure = Math.max(worstExposure, pressure);
+      samples++;
+    }
     for (const { trace, offset } of tracks) {
       const tick = offset + frame, index = tick * 2;
       if (tick < trace.armed || tick > trace.frames) continue;
@@ -255,31 +354,41 @@ function driveScore(obs, plan, target, opponents, candidate, tracks, horizon) {
     before.y = tank.y;
   }
   const crash = Number.isFinite(firstHit) ? 230 + 5 * (horizon - firstHit) : 0;
-  return positionScore(obs, plan, target, opponents, tank) - crash - 1.8 * peak - 0.13 * accumulated;
+  const pressure = 0.35 * worstExposure + 0.85 * exposed / Math.max(1, samples);
+  const capture = 0.42 * heldFrames + (stayedInside ? Math.min(28, 0.12 * (plan.control?.held ?? 0)) : 0);
+  return positionScore(obs, plan, target, tank) + capture - pressure - crash - 1.8 * peak - 0.13 * accumulated;
 }
 
-function shotResult(obs, candidate, speedFactor, noEnemies = false) {
+function shotResult(obs, candidate, speedFactor) {
   const { self, rules } = obs;
   const sim = forkGame({ ...obs, bullets: [] });
-  if (noEnemies) {
+  if (speedFactor === null) {
     for (const tank of sim.tanks) if (tank.id !== self.id) tank.alive = false;
   }
-  const actions = sim.tanks.map(tank => packAction({ move: speedFactor * tank.speed
-    / (tank.speed < 0 ? rules.reverseSpeed : rules.speed) }));
+  const actions = sim.tanks.map(tank => coast(tank, rules, speedFactor ?? 0));
   const straight = packAction({ move: candidate.action.move });
   const fire = packAction({ ...candidate.action, fire: true });
-  for (let tick = 1; tick <= SHOT_TICKS; tick++) {
+  let hits = 0, firstHit = 0, cursor = sim.eliminations.length;
+  for (let tick = 1; tick <= SHOT_TICKS && !sim.outcome; tick++) {
     actions[self.id] = tick <= rules.decisionTicks ? fire
       : tick <= candidate.turnTicks ? candidate.input : straight;
     step(sim, actions);
-    const hit = sim.events.find(event => event.type === 'hit' && event.owner === self.id);
-    if (hit) return hit.target === self.id ? -tick : tick;
-    if (tick >= rules.decisionTicks && !sim.bullets.length) break;
+    while (cursor < sim.eliminations.length) {
+      const hit = sim.eliminations[cursor++];
+      if (hit.owner !== self.id) continue;
+      if (hit.target === self.id) return { hits, firstHit, selfHit: tick };
+      hits++;
+      firstHit ||= tick;
+    }
+    if (tick >= rules.decisionTicks) {
+      sim.controlPoint = null;
+      if (!sim.bullets.length) break;
+    }
   }
-  return 0;
+  return { hits, firstHit, selfHit: 0 };
 }
 
-function chooseAction(obs, plan, target, opponents, angles, tracks, horizon) {
+function chooseAction(obs, plan, target, opponents, angles, tracks, horizon, activeShots) {
   const { self, rules } = obs;
   const candidates = new Map();
   function add(action, turnTicks = TURN_TICKS, aim = false) {
@@ -294,7 +403,7 @@ function chooseAction(obs, plan, target, opponents, angles, tracks, horizon) {
   }
 
   const loaded = target && self.cooldown <= rules.decisionTicks
-    && obs.bullets.filter(bullet => bullet.owner === self.id).length < rules.maxShots;
+    && activeShots[self.id] + (self.shotsPerFire ?? 1) <= (self.maxShots ?? rules.maxShots);
   if (loaded) {
     const swing = rules.turnSpeed * Math.max(1, self.cooldown) / rules.hz;
     const available = angles.filter(({ angle }) => Math.abs(shortestAngle(angle - self.angle)) < swing + 0.19);
@@ -318,16 +427,17 @@ function chooseAction(obs, plan, target, opponents, angles, tracks, horizon) {
   let fire = false;
   if (loaded) {
     for (const candidate of ranked.filter(option => option.aim).slice(0, 6)) {
-      if (candidate.score + 31 <= score) break;
+      if (candidate.score + 41 <= score) break;
       const moving = shotResult(obs, candidate, 1);
-      if (moving < 0) continue;
+      if (moving.selfHit) continue;
       const slowing = shotResult(obs, candidate, 0.25);
-      if (slowing < 0 || (!moving && !slowing)) continue;
-      // Audit the return path even when both opponent forecasts predict a hit.
-      const returning = shotResult(obs, candidate, 0, true);
-      if (returning < 0 && -returning < 35) continue;
-      const reward = (moving ? 18 - moving * 0.13 : 0) + (slowing ? 13 - slowing * 0.09 : 0);
-      const value = candidate.score + reward - (returning < 0 ? 5 : 0);
+      if (slowing.selfHit || (!moving.hits && !slowing.hits)) continue;
+      // Check all surviving pellets, even after one has hit an opponent.
+      const returning = shotResult(obs, candidate, null).selfHit;
+      if (returning && returning < 35) continue;
+      const reward = (moving.hits ? 18 - moving.firstHit * 0.13 + 3 * (moving.hits - 1) : 0)
+        + (slowing.hits ? 13 - slowing.firstHit * 0.09 + 2 * (slowing.hits - 1) : 0);
+      const value = candidate.score + reward - (returning ? 7 : 0);
       if (value > score) {
         best = candidate;
         score = value;
@@ -392,7 +502,9 @@ export default function decide(obs, memory) {
     const clearance = planClearance(obs, memory);
     if (clearance) return clearance;
   }
-  const { target, opponents } = chooseOpponent(obs, memory);
+  const activeShots = new Uint8Array(obs.tanks.length);
+  for (const bullet of obs.bullets) activeShots[bullet.owner]++;
+  const { target, opponents } = chooseOpponent(obs, memory, activeShots);
   const end = (obs.settling?.until ?? obs.rules.tickLimit) - obs.tick;
   const horizon = Math.min(end, target ? 48 : 72);
   if (horizon <= 0) return HOLD;
@@ -400,6 +512,7 @@ export default function decide(obs, memory) {
   // A surviving tank can still lose the round to any remaining shot, including its own.
   if (!target && !tracks.length) return HOLD;
   const angles = attackAngles(obs, opponents);
-  const plan = drivingPlan(obs, target, angles);
-  return chooseAction(obs, plan, target, opponents, angles, tracks, horizon);
+  const control = target ? captureGoal(obs, memory, opponents) : null;
+  const plan = drivingPlan(obs, target, angles, control);
+  return chooseAction(obs, plan, target, opponents, angles, tracks, horizon, activeShots);
 }
