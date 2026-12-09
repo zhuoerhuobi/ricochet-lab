@@ -140,9 +140,12 @@ $('create-tank').onsubmit = async event => {
 $('start-match').onsubmit = async event => {
   event.preventDefault(); $('launch').disabled = true;
   const data = new FormData(event.currentTarget);
+  const seed = data.get('seed');
   try {
-    const run = await request('matches', json('POST', { tanks: [...selected], rounds: Number(data.get('rounds')), seed: Number(data.get('seed')) }));
-    $('launch-status').textContent = '比赛已启动 · ' + run.count + ' 局';
+    const run = await request('matches', json('POST', {
+      tanks: [...selected], rounds: Number(data.get('rounds')), seed: seed === '' ? undefined : Number(seed),
+    }));
+    $('launch-status').textContent = '比赛已启动 · ' + run.count + ' 局 · 种子 ' + run.seed;
     await loadMatches();
   } catch (error) { $('launch-status').textContent = error.message; }
   finally { updateSelection(); }

@@ -3,6 +3,7 @@ import { HZ, radians, RULES } from '../engine/game.mjs';
 
 export const COLORS = ['#ff955e', '#79dac4', '#d5aff7', '#f3d77a', '#81bcfb', '#f894b3'];
 export const slotLabel = id => String.fromCharCode(65 + id);
+export const HIT_EFFECT_TICKS = 32;
 const palettes = [
   { light: '#ffcc96', paint: '#e1824e', shade: '#9f4f2d', rim: '#ffc593' },
   { light: '#beffdc', paint: '#66b9a6', shade: '#376e65', rim: '#a4f3d9' },
@@ -33,6 +34,7 @@ function drawNameplate(ctx, label, x, y, size, font, color, slot) {
     ctx.save();
     ctx.beginPath(); ctx.roundRect(left, top, size, size, 2);
     ctx.clip();
+    ctx.fillStyle = '#fff'; ctx.fillRect(left, top, size, size);
     ctx.drawImage(image, (image.naturalWidth - edge) / 2, (image.naturalHeight - edge) / 2, edge, edge, left, top, size, size);
     ctx.restore();
   } else {
@@ -134,18 +136,16 @@ function buildFloor(ctx, map) {
 }
 
 function tankArt(ctx, tank, fraction) {
-  const x = tank.x - tank.vx * fraction / HZ, y = tank.y - tank.vy * fraction / HZ;
+  const interpolation = tank.alive ? fraction : 0;
+  const x = tank.x - tank.vx * interpolation / HZ, y = tank.y - tank.vy * interpolation / HZ;
   const color = COLORS[tank.id], p = palettes[tank.id];
   ctx.save(); ctx.translate(x, y);
   if (tank.alive) {
     const halo = ctx.createRadialGradient(0, 0, 9, 0, 0, 27);
     halo.addColorStop(0, color + '35'); halo.addColorStop(1, color + '00');
     ctx.fillStyle = halo; ctx.fillRect(-28, -28, 56, 56);
-    ctx.strokeStyle = color + 'a8'; ctx.lineWidth = 0.9;
-    ctx.beginPath(); ctx.arc(0, 0, 17, 0.35, 1.10); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, 0, 17, 3.49, 4.25); ctx.stroke();
   } else ctx.globalAlpha = 0.57;
-  ctx.rotate(radians(tank.heading - tank.headingDelta * fraction));
+  ctx.rotate(radians(tank.heading - tank.headingDelta * interpolation));
   ctx.fillStyle = '#0b1512a8'; ctx.fillRect(-11, -8, 24, 20);
   const tread = Math.floor(tank.distance / 2) % 4;
   for (const side of [-1, 1]) {
@@ -181,6 +181,37 @@ function projectile(ctx, b, fraction) {
   circle(ctx, x, y, 5, color + '39'); circle(ctx, x, y, 2.8, color); circle(ctx, x, y, 1.3, '#fff8d8');
 }
 
+function elimination(ctx, event, age) {
+  const { x, y } = event;
+  const time = age / HIT_EFFECT_TICKS;
+  const expansion = 1 - (1 - time) ** 3;
+
+  ctx.save();
+  if (age < 10) {
+    const radius = 21 + 32 * expansion;
+    const flash = ctx.createRadialGradient(x, y, 1, x, y, radius);
+    flash.addColorStop(0, '#fff4cef2');
+    flash.addColorStop(0.27, '#ffab58b5');
+    flash.addColorStop(1, '#ff792900');
+    ctx.globalAlpha = (1 - age / 10) ** 2;
+    circle(ctx, x, y, radius, flash);
+  }
+  ctx.globalAlpha = (1 - time) ** 1.6;
+  ctx.strokeStyle = '#ffce8a';
+  ctx.lineWidth = 2.6 - 1.7 * expansion;
+  ctx.beginPath(); ctx.arc(x, y, 10 + 39 * expansion, 0, TAU); ctx.stroke();
+
+  for (let n = 0; n < 17; n++) {
+    const angle = n * 2.39996 + x * 0.13;
+    const reach = 6 + expansion * (22 + ((n * 13) % 31));
+    const tail = Math.max(2, reach - 8 * (1 - time));
+    const dx = Math.cos(angle), dy = Math.sin(angle);
+    line(ctx, x + dx * tail, y + dy * tail, x + dx * reach, y + dy * reach,
+      n % 3 === 0 ? '#fff3bc' : '#fb913e', n % 3 === 0 ? 2.2 : 1.3);
+  }
+  ctx.restore();
+}
+
 function effects(ctx, replay, tick) {
   const events = replay.events;
   let lo = 0, hi = events.length;
@@ -189,29 +220,27 @@ function effects(ctx, replay, tick) {
     if (events[mid].tick <= tick) lo = mid + 1;
     else hi = mid;
   }
+  const impacted = new Set();
   for (let i = lo - 1; i >= 0; i--) {
     const e = events[i], age = tick - e.tick;
-    if (age > 26) break;
+    if (age >= HIT_EFFECT_TICKS) break;
     if (e.type === 'fire') {
       if (age > 3) continue;
       circle(ctx, e.x, e.y, 4 - age * 0.6, '#fff8c884');
       continue;
     }
-    const hit = e.type === 'hit', life = hit ? 26 : 10;
-    if (age > life) continue;
-    const ratio = (age + 1) / (life + 1);
-    ctx.save(); ctx.globalAlpha = 1 - ratio * 0.88;
-    if (hit) {
-      const r = 8 + 29 * ratio;
-      ctx.lineWidth = 1.8; ctx.strokeStyle = '#ffd88f';
-      ctx.beginPath(); ctx.arc(e.x, e.y, r, 0, TAU); ctx.stroke();
-      circle(ctx, e.x, e.y, Math.max(2, 11 * (1 - ratio)), '#ffe9a5c0');
+    if (e.type === 'hit') {
+      if (!impacted.has(e.target)) elimination(ctx, e, age);
+      impacted.add(e.target);
+      continue;
     }
-    const count = hit ? 12 : 5;
-    for (let n = 0; n < count; n++) {
-      const a = n * 2.39996 + e.x * 0.13, radius = (hit ? 15 : 6) * (0.35 + ratio * 2) * (0.7 + (n % 3) * 0.17);
+    if (age > 10) continue;
+    const ratio = (age + 1) / 11;
+    ctx.save(); ctx.globalAlpha = 1 - ratio * 0.88;
+    for (let n = 0; n < 5; n++) {
+      const a = n * 2.39996 + e.x * 0.13, radius = 6 * (0.35 + ratio * 2) * (0.7 + (n % 3) * 0.17);
       const dx = Math.cos(a), dy = Math.sin(a);
-      line(ctx, e.x + dx * radius, e.y + dy * radius, e.x + dx * (radius + 3), e.y + dy * (radius + 3), '#ffdf9c', hit ? 1.6 : 1.1);
+      line(ctx, e.x + dx * radius, e.y + dy * radius, e.x + dx * (radius + 3), e.y + dy * (radius + 3), '#ffdf9c', 1.1);
     }
     ctx.restore();
   }

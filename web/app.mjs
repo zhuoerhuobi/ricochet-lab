@@ -1,6 +1,6 @@
 import { HZ, radians } from '../engine/game.mjs';
 import { Replay } from '../engine/replay.mjs';
-import { COLORS, Field, slotLabel } from './field.mjs';
+import { COLORS, Field, HIT_EFFECT_TICKS, slotLabel } from './field.mjs';
 
 const $ = id => document.getElementById(id);
 const element = (tag, className, text) => {
@@ -20,8 +20,9 @@ const clock = ticks => (ticks / HZ).toFixed(1) + 's';
 const field = new Field($('board'));
 const speeds = [0.5, 1, 2, 4];
 let report, replay, base, visible = [], roundId = 1, requestId = 0;
-let view = 'replay', playing = false, speed = 1, carry = 0, frame = 0, lastTime = null;
+let view = 'replay', playing = false, speed = 1, carry = 0, frame = 0, lastTime = null, hitPause = 0;
 let audio, muted = true;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const displayed = { replay: null, tick: -1, playing: false, view: '' };
 
 async function json(path) {
@@ -174,7 +175,7 @@ function selectListRow(scroll) {
 }
 
 function setPlaying(on) {
-  cancelAnimationFrame(frame); lastTime = null; carry = 0;
+  cancelAnimationFrame(frame); lastTime = null; carry = 0; hitPause = 0;
   playing = Boolean(on && replay && view === 'replay');
   if (playing && replay.game.tick >= replay.record.ticks) replay.seek(0);
   if (playing) frame = requestAnimationFrame(animate);
@@ -216,21 +217,36 @@ function updateControls() {
 
 function beep(type) {
   if (muted || !audio || audio.state !== 'running') return;
-  const osc = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime;
-  const start = type === 'fire' ? 190 : type === 'hit' ? 125 : 800, duration = type === 'hit' ? 0.16 : 0.055;
-  osc.type = type === 'bounce' ? 'sine' : 'triangle';
-  osc.frequency.setValueAtTime(start, t); osc.frequency.exponentialRampToValueAtTime(start * 0.26, t + duration);
-  gain.gain.setValueAtTime(type === 'hit' ? 0.13 : 0.065, t); gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
-  osc.connect(gain); gain.connect(audio.destination); osc.start(t); osc.stop(t + duration);
+  const notes = type === 'hit' ? [
+    ['triangle', 155, 42, 0.21, 0.18],
+    ['sawtooth', 830, 100, 0.055, 0.045],
+  ] : type === 'fire' ? [['triangle', 190, 49, 0.055, 0.065]] : [['sine', 800, 208, 0.055, 0.065]];
+  const t = audio.currentTime;
+  for (const [shape, start, end, duration, volume] of notes) {
+    const osc = audio.createOscillator(), gain = audio.createGain();
+    osc.type = shape;
+    osc.frequency.setValueAtTime(start, t);
+    osc.frequency.exponentialRampToValueAtTime(end, t + duration);
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    osc.connect(gain); gain.connect(audio.destination); osc.start(t); osc.stop(t + duration);
+  }
 }
 
 function advance(ms) {
   if (!playing) return;
-  carry += ms * HZ * speed / 1000;
+  const held = Math.min(ms, hitPause);
+  hitPause -= held;
+  carry += (ms - held) * HZ * speed / 1000;
   let sound;
   while (carry >= 1 && !replay.game.outcome) {
     replay.next(); carry--;
     for (const e of replay.game.events) if (sound !== 'hit') sound = e.type;
+    if (sound === 'hit' && !reducedMotion.matches && !replay.game.outcome) {
+      hitPause = 52 / Math.max(1, speed);
+      carry = 0;
+      break;
+    }
   }
   if (sound) beep(sound);
   if (replay.game.outcome) {
@@ -241,12 +257,12 @@ function advance(ms) {
         if (replay !== finished || !replay.game.outcome || playing || view !== 'replay') return;
         const age = (now - end) * HZ / 1000;
         field.draw(replay, 0, age);
-        if (age < 26) frame = requestAnimationFrame(impact);
+        if (age < HIT_EFFECT_TICKS) frame = requestAnimationFrame(impact);
       };
       field.draw(replay, 0, 0);
       frame = requestAnimationFrame(impact);
     }
-  } else field.draw(replay, 1 - carry);
+  } else field.draw(replay, hitPause > 0 ? 0 : 1 - carry);
   updateControls();
 }
 
@@ -259,7 +275,7 @@ function animate(now) {
 
 function seek(tick) {
   if (!replay) return;
-  replay.seek(tick); carry = 0; lastTime = null;
+  replay.seek(tick); carry = 0; hitPause = 0; lastTime = null;
   if (replay.game.outcome) setPlaying(false);
   field.draw(replay); updateControls();
 }

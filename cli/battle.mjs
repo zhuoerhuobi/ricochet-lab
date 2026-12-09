@@ -1,6 +1,6 @@
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -17,7 +17,7 @@ function integer(value, label, min, max = Number.MAX_SAFE_INTEGER) {
 
 export async function prepareBatch(options = {}) {
   const rounds = integer(options.rounds ?? 200, 'rounds', 1);
-  const seed = integer(options.seed ?? 42017, 'seed', 0, 0xffffffff);
+  const seed = integer(options.seed ?? randomInt(0x100000000), 'seed', 0, 0xffffffff);
   const jobs = Math.min(rounds, integer(options.jobs ?? Math.min(6, availableParallelism()), 'jobs', 1));
   if (options.tank && (options.a || options.b)) throw new InputError('--tank 和 --a/--b 需要分别使用');
   const roster = options.a || options.b ? await Promise.all([
@@ -108,7 +108,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       a: { type: 'string' }, b: { type: 'string' }, rounds: { type: 'string' }, tank: { type: 'string', multiple: true },
       seed: { type: 'string' }, jobs: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     } });
-    if (values.help) console.log('npm run battle -- --tank gpt-astra --tank gemini-carbon [--tank gpt-sol ...] --rounds 200 --seed 42017 [--jobs 4]');
+    if (values.help) console.log('npm run battle -- --tank gpt-astra --tank gemini-carbon [--tank gpt-sol ...] --rounds 200 [--seed 42017] [--jobs 4]');
     else {
       const report = await runBatch(values);
       console.log('回放（默认服务） http://' + VIEWER_HOST + ':' + (process.env.PORT ?? 4173) + '/?run=' + report.id);

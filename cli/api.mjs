@@ -35,9 +35,9 @@ async function readJson(request) {
 }
 
 function readyMatch(report) {
-  const { id, startedAt, count, bots, summary } = report;
+  const { id, startedAt, count, bots, summary, seed } = report;
   return {
-    id, startedAt, count, bots: bots.map(({ id, name }) => ({ id, name })), status: 'complete', done: count,
+    id, startedAt, count, seed, bots: bots.map(({ id, name }) => ({ id, name })), status: 'complete', done: count,
     wins: summary.wins, draws: summary.draws, report: '/runs/' + id + '/report.json', replay: '/?run=' + id,
   };
 }
@@ -61,8 +61,8 @@ async function matches() {
 async function launch(body) {
   if (!Array.isArray(body.tanks)) throw new InputError('请选择 2–6 个坦克实例');
   const prepared = await prepareBatch({ tank: body.tanks, rounds: body.rounds, seed: body.seed, jobs: body.jobs });
-  const { id, startedAt, rounds: count, roster } = prepared;
-  const job = { id, startedAt, count, done: 0, status: 'running', bots: roster.map(({ id, name }) => ({ id, name })) };
+  const { id, startedAt, rounds: count, roster, seed } = prepared;
+  const job = { id, startedAt, count, seed, done: 0, status: 'running', bots: roster.map(({ id, name }) => ({ id, name })) };
   active.set(id, job);
   void runPrepared(prepared, done => { job.done = done; }).catch(error => {
     failures.set(id, { ...job, status: 'failed', error: error.message });
