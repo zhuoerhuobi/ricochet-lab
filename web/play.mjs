@@ -17,6 +17,7 @@ const pressed = new Set();
 let job, replay, stream, active = false, lastFrame = 0, animation = 0, latestEvent = 0;
 let pending = false, sending = false, firePending = false, sequence = Date.now() * 1000;
 let starting = false, changingScreen = false;
+let publicServer = false;
 
 function make(tag, text) {
   const node = document.createElement(tag);
@@ -329,6 +330,7 @@ function connectRoom(next, startOnReady = false) {
 }
 
 $('live-rematch').onclick = async () => {
+  if (publicServer) { location.assign('/rooms.html'); return; }
   const button = $('live-rematch');
   if (button.disabled) return;
   button.disabled = true;
@@ -343,7 +345,9 @@ $('live-rematch').onclick = async () => {
 
 async function init() {
   if (!matchId) throw new Error('请从坦克大厅创建真人对局');
-  const current = await request(roomEndpoint(matchId));
+  const [current, access] = await Promise.all([request(roomEndpoint(matchId)), request('/api/access')]);
+  publicServer = access.publicServer;
+  if (publicServer) $('live-rematch').textContent = '进入房间大厅';
   if (current.status === 'complete') return finishRoom(current.replay);
   if (current.status === 'failed') throw new Error(current.error);
   connectRoom(current);

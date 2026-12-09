@@ -1,13 +1,25 @@
 import { readFile, readdir, rm, stat } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
+import { ENGINE } from '../engine/game.mjs';
+import { describeRules } from '../engine/rules.mjs';
 import { prepareBatch, runPrepared } from './battle.mjs';
 import { findLive, launchLive, liveInput, liveJobs, streamLive } from './live.mjs';
+import { ownerSigner, requireOwner } from './ownership.mjs';
 import { RUNS } from './paths.mjs';
+import { practiceApi } from './practice.mjs';
+import { roomsApi } from './rooms.mjs';
 import { AVATAR_LIMIT, InputError, createTank, listTanks, publicTank, readTank, renameTank, setAvatar } from './tanks.mjs';
 
 const active = new Map();
 const failures = new Map();
 const batchPattern = /^\d{17}-[a-zA-Z0-9-]{6,36}$/;
+const workerLimit = Number(process.env.TRAINING_WORKERS ?? Math.min(4, Math.max(1, availableParallelism() - 1)));
+if (!Number.isSafeInteger(workerLimit) || workerLimit < 1) throw new Error('TRAINING_WORKERS 需要是正整数');
+const publicOrigin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : null;
+const queue = [];
+const queueLimit = 32;
+let occupiedWorkers = 0;
 
 function send(response, status, body) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -101,43 +113,88 @@ function failJob(job) {
   if (failures.size > 30) failures.delete(failures.keys().next().value);
 }
 
+function dispatchTraining() {
+  while (queue.length && occupiedWorkers + queue[0].jobs <= workerLimit) {
+    const prepared = queue.shift(), job = active.get(prepared.id);
+    occupiedWorkers += prepared.jobs;
+    job.status = 'running';
+    void runPrepared(prepared, done => { job.done = done; }).catch(error => {
+      failJob({ ...job, status: 'failed', error: error.message });
+    }).finally(() => {
+      occupiedWorkers -= prepared.jobs;
+      active.delete(prepared.id);
+      dispatchTraining();
+    });
+  }
+}
+
 async function launch(body) {
   if (!Array.isArray(body.tanks)) throw new InputError('请选择 2–6 个坦克实例');
-  const prepared = await prepareBatch({ tank: body.tanks, rounds: body.rounds, seed: body.seed, jobs: body.jobs });
-  const { id, startedAt, rounds: count, roster, seed } = prepared;
-  const job = { id, startedAt, count, seed, done: 0, status: 'running', bots: roster.map(({ id, name }) => ({ id, name })) };
+  const rounds = Number(body.rounds ?? 200), requestedWorkers = Number(body.jobs ?? 2);
+  if (!Number.isSafeInteger(rounds) || rounds < 1 || rounds > 1000) throw new InputError('每次训练支持 1–1000 局');
+  if (!Number.isSafeInteger(requestedWorkers) || requestedWorkers < 1) throw new InputError('jobs 需要是正整数');
+  if (queue.length >= queueLimit) throw new InputError('训练队列已满，请稍后再试', 429);
+  const prepared = await prepareBatch({
+    tank: body.tanks, rounds, seed: body.seed, jobs: Math.min(requestedWorkers, workerLimit),
+  });
+  // Other requests may have filled the queue while the strategies were being loaded.
+  if (queue.length >= queueLimit) throw new InputError('训练队列已满，请稍后再试', 429);
+  const { id, startedAt, roster, seed, jobs } = prepared;
+  const job = { id, startedAt, count: rounds, seed, jobs, done: 0, status: 'queued', bots: roster.map(({ id, name }) => ({ id, name })) };
   active.set(id, job);
-  void runPrepared(prepared, done => { job.done = done; }).catch(error => {
-    failJob({ ...job, status: 'failed', error: error.message });
-  }).finally(() => active.delete(id));
+  queue.push(prepared);
+  dispatchTraining();
   return job;
 }
 
-export async function api(request, response, parts) {
+export async function api(request, response, parts, { publicServer = Boolean(publicOrigin) } = {}) {
   const [resource, id, action, ...rest] = parts;
   const method = request.method;
   try {
-    if (request.headers.origin && request.headers.origin !== 'http://' + request.headers.host) {
-      throw new InputError('请从竞技场本地页面发起请求', 403);
+    const { origin, host } = request.headers;
+    if (origin && origin !== publicOrigin && origin !== 'http://' + host && origin !== 'https://' + host) {
+      throw new InputError('请从竞技场页面发起请求', 403);
     }
     if (rest.length) throw new InputError('接口不存在', 404);
+    if (resource === 'access' && !id && method === 'GET') return send(response, 200, { publicServer });
+    if (resource === 'health' && !id && method === 'GET') return send(response, 200, { status: 'ok', engine: ENGINE });
+    if (resource === 'rules' && !id && method === 'GET') return send(response, 200, describeRules());
+    if (resource === 'rooms') return await roomsApi(request, response, parts, { readJson, send });
+    if (resource === 'practice') return await practiceApi(request, response, parts, { readJson, send });
     if (resource === 'tanks') {
       if (!id && method === 'GET') return send(response, 200, await listTanks());
       if (!id && method === 'POST') {
         const body = await readJson(request);
-        return send(response, 201, await createTank(body.id, body.name, body.difficulty));
+        const sign = publicServer ? await ownerSigner() : null;
+        const tank = await createTank(body.id, body.name, body.difficulty);
+        return send(response, 201, sign ? { ...tank, ownerToken: sign('tanks', tank.id) } : tank);
       }
       if (id && !action && method === 'GET') return send(response, 200, publicTank(await readTank(id)));
-      if (id && !action && method === 'PATCH') return send(response, 200, await renameTank(id, (await readJson(request)).name));
-      if (id && action === 'avatar' && method === 'PUT') return send(response, 200, await setAvatar(id, await readBody(request, AVATAR_LIMIT)));
+      if (id && !action && method === 'PATCH') {
+        if (publicServer) await requireOwner(request, 'tanks', id);
+        return send(response, 200, await renameTank(id, (await readJson(request)).name));
+      }
+      if (id && action === 'avatar' && method === 'PUT') {
+        if (publicServer) await requireOwner(request, 'tanks', id);
+        return send(response, 200, await setAvatar(id, await readBody(request, AVATAR_LIMIT)));
+      }
     }
-    if (resource === 'matches' && !action) {
+    if ((resource === 'matches' || resource === 'training') && !action) {
       if (!id && method === 'GET') return send(response, 200, await matches());
-      if (!id && method === 'POST') return send(response, 202, await launch(await readJson(request)));
+      if (!id && method === 'POST') {
+        const body = await readJson(request);
+        const sign = publicServer ? await ownerSigner() : null;
+        const training = await launch(body);
+        return send(response, 202, sign ? { ...training, ownerToken: sign('training', training.id) } : training);
+      }
       if (id && method === 'GET') return send(response, 200, await match(id));
-      if (id && method === 'DELETE') return send(response, 200, await deleteMatch(id));
+      if (id && method === 'DELETE') {
+        if (publicServer) await requireOwner(request, 'training', id);
+        return send(response, 200, await deleteMatch(id));
+      }
     }
     if (resource === 'live') {
+      if (publicServer && method === 'POST') throw new InputError('真人对战请从房间大厅创建或加入', 403);
       if (!id && method === 'POST') return send(response, 202, await launchLive(await readJson(request), failJob));
       if (id && !action && method === 'GET') {
         const job = await match(id);

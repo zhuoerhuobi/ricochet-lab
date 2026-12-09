@@ -7,6 +7,7 @@
   padding: 28px 0 22px;
 }
 .arena-heading h1 { margin: 0; font: 750 clamp(33px, 4vw, 53px)/1.18 var(--sans); }
+.lobby-heading .agent-skill { margin-left: auto; color: var(--mint); white-space: nowrap; }
 .lobby-heading { position: sticky; top: 0; z-index: 3; background: var(--bg); padding-block: 16px; }
 .match-setup { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 24px; align-items: end; margin-bottom: 20px; }
 #start-match { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 1.25fr); gap: 12px; align-items: end; }

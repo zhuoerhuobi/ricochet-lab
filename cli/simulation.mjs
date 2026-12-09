@@ -29,19 +29,20 @@ function decision(bot, view) {
 export async function prepareRound(roster, baseSeed, index, human = -1, engine = ENGINE) {
   const seed = pairSeed(baseSeed, index), rotation = index % roster.length;
   const game = createGame(seed, rotation, roster.length, engine);
-  const bots = await Promise.all(roster.map((entry, side) => side === human
+  const drivers = new Set(Array.isArray(human) ? human : human === -1 ? [] : [human]);
+  const bots = await Promise.all(roster.map((entry, side) => drivers.has(side)
     ? { name: entry.name } : loadBot(entry, index, side, seed ^ pairSeed(0xb46d, side))));
-  return { index, game, seed, rotation, human, bots, inputs: [], actions: bots.map(() => IDLE) };
+  return { index, game, seed, rotation, drivers, bots, inputs: [], actions: bots.map(() => IDLE) };
 }
 
 export function advanceRound(sim, humanAction = IDLE) {
-  const { game, bots, human, inputs } = sim;
+  const { game, bots, drivers, inputs } = sim;
   const decide = game.tick % DECISION_TICKS === 0;
-  if (decide || human !== -1) {
+  if (decide || drivers.size) {
     const views = decide ? observe(game) : null;
     const next = bots.map((bot, side) => {
       if (!game.tanks[side].alive) return IDLE;
-      if (side === human) return humanAction;
+      if (drivers.has(side)) return Array.isArray(humanAction) ? humanAction[side] : humanAction;
       return decide ? decision(bot, views[side]) : sim.actions[side];
     });
     if (!inputs.length || next.some((action, side) => action !== sim.actions[side])) inputs.push([game.tick, ...next]);

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#191c18" />
+    <link rel="icon" href="data:," />
+    <link rel="preload" href="/fonts/barlow-bold-italic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/rooms.css" />
+    <title>对战大厅 · 折线竞技场</title>
+  </head>
+  <body>
+    <header class="mast" id="mast">
+      <a href="/rooms.html" class="wordmark" aria-label="折线竞技场首页"
+        ><b class="mark" aria-hidden="true">↯</b>RICOCHET<span>LAB</span></a
+      >
+      <nav aria-label="主导航">
+        <a href="/rooms.html" aria-current="page">大厅</a><a href="/arena.html">训练场</a
+        ><a href="/index.html">回放室</a>
+      </nav>
+    </header>
+    <main id="lobby" class="shell" hidden>
+      <section class="cover" aria-labelledby="cover-title">
+        <div class="cover-body">
+          <h1 id="cover-title">折线<span>竞技场</span></h1>
+          <p>迷宫弹射对战 <i></i> 2–6 人</p>
+          <button class="primary" id="new-room" type="button">创建房间 <b aria-hidden="true">↗</b></button>
+        </div>
+      </section>
+      <section class="directory" aria-labelledby="rooms-title">
+        <div class="section-bar">
+          <h2 id="rooms-title">公开房间 <span id="count"></span></h2>
+          <div class="filters" aria-label="房间状态">
+            <button data-filter="all" aria-pressed="true">全部</button
+            ><button data-filter="waiting" aria-pressed="false">待开战</button
+            ><button data-filter="running" aria-pressed="false">对战中</button>
+          </div>
+        </div>
+        <div id="room-list" class="room-list" aria-live="off"></div>
+      </section>
+    </main>
+    <main id="hangar" class="shell" hidden>
+      <div class="breadcrumb">
+        <a href="/rooms.html">← 大厅</a><button type="button" id="share">复制邀请链接</button>
+      </div>
+      <header class="hangar-head">
+        <div>
+          <p id="room-phase" class="status"></p>
+          <h1 id="room-name"></h1>
+        </div>
+        <span id="room-capacity" class="capacity"></span>
+      </header>
+      <section class="seats" id="seats" aria-label="参赛席位"></section>
+      <section id="hangar-actions" class="hangar-actions" aria-label="房间操作">
+        <div id="guest-actions" hidden>
+          <button id="join-seat" class="primary">入座驾驶 <b aria-hidden="true">↗</b></button
+          ><button id="spectate" class="secondary">旁观</button>
+        </div>
+        <div id="host-actions" hidden>
+          <button id="start-room" class="primary" disabled>开始对战 <b aria-hidden="true">▶</b></button
+          ><button id="add-bot" class="secondary">＋ 加入 AI</button>
+        </div>
+        <button id="recover-room" class="secondary" hidden>重新准备</button
+        ><span id="self-status" role="status"></span><button id="leave-seat" class="quiet" hidden>离开席位</button
+        ><button id="close-room" class="quiet" hidden>关闭房间</button>
+      </section>
+      <a href="/rooms.html" id="room-back" class="secondary" hidden>返回大厅</a>
+    </main>
+    <main id="battle" aria-label="实况战场" hidden>
+      <header class="battle-bar">
+        <a href="/rooms.html" class="back" aria-label="返回大厅">← 大厅</a>
+        <strong id="battle-title"></strong><span id="battle-mode"></span>
+        <div class="battle-tools">
+          <button id="sound" type="button"></button
+          ><button id="full" type="button" aria-label="切换全屏" title="切换全屏（F）">⛶</button>
+        </div>
+      </header>
+      <div class="hud">
+        <b id="clock">1:00</b><span id="pilot"></span><span id="ammo"></span><span id="point"></span>
+      </div>
+      <div class="field-wrap">
+        <canvas id="field" tabindex="0" aria-label="坦克战场。WASD 或方向键驾驶，空格开火。"></canvas>
+        <section id="result" tabindex="-1" hidden>
+          <div class="result-card">
+            <div class="result-content"></div>
+            <div class="result-actions">
+              <button type="button" id="result-rematch" class="primary" hidden>再来一局</button
+              ><a class="secondary" id="result-replay" hidden>本局回放</a
+              ><a class="secondary" href="/rooms.html">返回大厅</a>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div id="inputs">
+        <span id="key-help"><kbd>WASD</kbd> / 方向键驾驶　<kbd>空格</kbd> 开火</span>
+        <div class="touch-pad" aria-label="触控驾驶">
+          <div class="steer">
+            <button data-drive="left" aria-label="左转">◀</button
+            ><button data-drive="right" aria-label="右转">▶</button>
+          </div>
+          <div class="throttle">
+            <button data-drive="back" aria-label="倒车">▼</button
+            ><button data-drive="forward" aria-label="前进">▲</button>
+          </div>
+          <button class="trigger" data-drive="fire" aria-label="开火">开火</button>
+        </div>
+      </div>
+    </main>
+    <p id="notice" role="status" hidden></p>
+    <dialog id="modal">
+      <form id="dialog-form">
+        <div class="modal-head">
+          <h2 id="modal-title"></h2>
+          <button id="dismiss" type="button" aria-label="关闭">×</button>
+        </div>
+        <div id="form-fields"></div>
+        <p id="form-error" role="alert" hidden></p>
+        <button id="confirm" class="primary" type="submit"></button>
+      </form>
+    </dialog>
+    <script type="module" src="/rooms.mjs"></script>
+  </body>
+</html>

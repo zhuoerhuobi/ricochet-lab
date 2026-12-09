@@ -4,10 +4,10 @@ export const CELL = 64;
 export const COLS = 12;
 export const ROWS = 7;
 const WALL_HALF = 3.5;
-const STYLES = ['crossroads', 'courtyards', 'mirrored'];
+export const MAZE_STYLES = Object.freeze(['crossroads', 'courtyards', 'mirrored']);
 
 export function mazeStyle(seed) {
-  return STYLES[Math.floor(randomFrom(seed ^ 0xbb67ae85)() * STYLES.length)];
+  return MAZE_STYLES[Math.floor(randomFrom(seed ^ 0xbb67ae85)() * MAZE_STYLES.length)];
 }
 
 export function randomFrom(seed) {

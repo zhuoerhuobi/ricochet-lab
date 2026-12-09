@@ -7,24 +7,26 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/arena.css">
-  <title>坦克大厅 · Ricochet Lab</title>
+  <title>训练场 · Ricochet Lab</title>
 </head>
 <body>
   <header class="topbar">
     <div class="top-inner">
-      <a class="brand" href="/arena.html" aria-label="折线竞技场大厅">
+      <a class="brand" href="/rooms.html" aria-label="折线竞技场大厅">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
         <span>RICOCHET<span class="brand-light"> LAB</span></span>
       </a>
       <nav aria-label="比赛视图">
-        <a href="/arena.html" aria-current="page">坦克大厅</a>
-        <a href="/">回放室</a>
+        <a href="/rooms.html">大厅</a>
+        <a href="/arena.html" aria-current="page">训练场</a>
+        <a href="/index.html">回放室</a>
       </nav>
     </div>
   </header>
   <main class="arena-page">
     <header class="arena-heading lobby-heading">
-      <h1>坦克大厅</h1>
+      <h1>训练场</h1>
+      <a class="agent-skill" href="/skills/ricochet-arena/SKILL.md">Agent 接入</a>
       <button id="launch" type="submit" form="start-match" disabled>开始比赛</button>
     </header>
     <section class="arena-panel match-setup" aria-label="开赛设置">

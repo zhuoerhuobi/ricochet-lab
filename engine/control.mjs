@@ -2,6 +2,10 @@ import { cellAt, centerOf } from './maze.mjs';
 
 const distanceTables = new WeakMap();
 
+export function loadoutForLevel(level, rules) {
+  return { level, maxShots: level === 1 ? rules.maxShots : rules.upgradedMaxShots, shotsPerFire: level === 3 ? 3 : 1 };
+}
+
 function navigationDistances(map, start) {
   let table = distanceTables.get(map);
   if (!table) { table = new Map(); distanceTables.set(map, table); }
@@ -54,9 +58,7 @@ export function advanceControl(game) {
   point.contested = contested;
   if (occupant && occupant.level <= point.level) point.heldTicks++;
   if (point.heldTicks === rules.captureTicks) {
-    occupant.level = point.level + 1;
-    occupant.maxShots = rules.upgradedMaxShots;
-    occupant.shotsPerFire = occupant.level === 3 ? 3 : 1;
+    Object.assign(occupant, loadoutForLevel(point.level + 1, rules));
     point.heldTicks = 0;
     game.events.push({ type: 'upgrade', target: id, level: occupant.level, x: occupant.x, y: occupant.y });
   }

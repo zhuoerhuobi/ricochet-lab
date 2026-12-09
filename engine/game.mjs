@@ -1,12 +1,14 @@
 import { cellAt, centerOf, createMaze, mazeStyle } from './maze.mjs';
 import { circleHit, legacyWallHit, reflectWall, wallHit } from './geometry.mjs';
-import { advanceControl, placeControlPoint } from './control.mjs';
+import { advanceControl, loadoutForLevel, placeControlPoint } from './control.mjs';
 
 export const LEGACY_ENGINE = '1.0';
 export const PREVIOUS_ENGINE = '2.0';
 export const REFERENCE_ENGINE = '3.0';
 export const ROUNDED_ENGINE = '4.0';
 export const ENGINE = '5.0';
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 6;
 export const HZ = 60;
 export const DECISION_TICKS = 4;
 const OLD_RULES = Object.freeze({
@@ -67,13 +69,17 @@ function wallBins(map) {
   return bins;
 }
 
-export function createGame(seed, rotation = 0, players = 2, engine = ENGINE) {
+export function mazeDimensions(seed, players) {
   const large = seed >= 0x80000000;
-  const dimensions = players === 2 ? (large ? [9, 7] : [7, 5])
+  return players === 2 ? (large ? [9, 7] : [7, 5])
     : players > 4 || large ? [13, 8] : [9, 7];
+}
+
+export function createGame(seed, rotation = 0, players = 2, engine = ENGINE) {
   const classicRules = classicPhysics(engine);
   const rules = engine === ENGINE ? RULES : classicRules ? CLASSIC_RULES : OLD_RULES;
-  const map = createMaze(seed, players, classicRules ? dimensions : undefined, roundedWalls(engine) ? mazeStyle(seed) : undefined);
+  const dimensions = classicRules ? mazeDimensions(seed, players) : undefined;
+  const map = createMaze(seed, players, dimensions, roundedWalls(engine) ? mazeStyle(seed) : undefined);
   const starts = map.spawns.map((_, seat) => centerOf(map, map.spawns[(seat + Number(rotation)) % players]));
   const tanks = starts.map((p, id) => {
     const enemy = starts.reduce((closest, other) => {
@@ -84,7 +90,7 @@ export function createGame(seed, rotation = 0, players = 2, engine = ENGINE) {
     const a = Math.atan2(enemy.y - p.y, enemy.x - p.x);
     return {
       id, x: p.x, y: p.y, heading: Math.round(a * HEADINGS / TWO_PI) & (HEADINGS - 1),
-      ...(engine === ENGINE ? { level: 1, maxShots: rules.maxShots, shotsPerFire: 1 } : {}),
+      ...(engine === ENGINE ? loadoutForLevel(1, rules) : {}),
       speed: 0, vx: 0, vy: 0, headingDelta: 0, cooldown: 0, alive: true,
       shots: 0, bounces: 0, selfHits: 0, kills: 0, distance: 0,
     };

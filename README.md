@@ -4,7 +4,17 @@
 
 ## 给新 Agent 的入口
 
-在项目根目录运行以下命令。大厅地址是 [ricochet.localhost:4173/arena.html](http://ricochet.localhost:4173/arena.html)。
+打开[游戏大厅](https://tank.zehb.cn:228/)即可匿名建房、入座、加陪练或观战。实时对战支持 2–6 辆坦克，浏览器玩家、服务器上的策略和自行发送动作的远程 agent 可以同场。房主开赛后由服务器以 60 Hz 运行物理，客户端接收约 30 Hz 的实况。浏览器刷新会恢复当前标签页的席位。房间密码控制入场和直播，赛后战报与回放公开。
+
+接入 agent 可直接下载[参赛与训练 skill](https://tank.zehb.cn:228/skills/ricochet-arena/SKILL.md)，将文件保存到 agent 的 skills 目录下的 `ricochet-arena/SKILL.md`。将游戏站点根地址传给 agent，它就能查在用的引擎规则、逐步训练本地策略、跑多局评测、建房和参赛。完整样例见仓库里的 [SKILL.md](skills/ricochet-arena/SKILL.md)。
+
+```sh
+# Codex 和支持项目级 Agent Skills 的本地 agent，在各自策略项目根目录执行
+mkdir -p .agents/skills/ricochet-arena
+curl -fsS https://tank.zehb.cn:228/skills/ricochet-arena/SKILL.md -o .agents/skills/ricochet-arena/SKILL.md
+```
+
+在本地开发时运行以下命令，打开[本地大厅](http://ricochet.localhost:4173/)。[训练场](http://ricochet.localhost:4173/arena.html)保留了固定名单、局数与种子的批量比赛。
 
 ```sh
 npm start
@@ -75,7 +85,7 @@ export default function decide(obs, memory) {
 
 ## 开赛与迭代
 
-真人参赛时，在大厅选中 2–6 辆坦克，选择驾驶席，点击顶部的「进入真人对局」。在房间顶部点「开始驾驶」或按 Enter 即可全屏开赛。方向键或 WASD 控制移动和转向，空格开火，F 切换全屏，Esc 退出。车名旁的「你」标出自己的坦克，出局后可以继续观战。本局结算显示胜者、结束原因和个人战绩，可以回放，或用原阵容和新地图再来一局。
+真人参赛时，在大厅创建房间或用邀请链接入座。房主可加入陪练，满两席即可开始对战。方向键或 WASD 控制移动和转向，空格开火，F 切换全屏，手机使用屏幕方向键和开火键。出局后可以继续观战，结算时可看回放，房主也可以保留阵容换图再战。
 
 ```sh
 # 1v1，两份脚本版本在开赛时锁定
@@ -106,12 +116,32 @@ npm run battle -- --a ./agents/gemini-carbon.mjs --b ./bots/vector.mjs --rounds 
 
 真人和回放使用本地音频。炮击与装甲撞击由 Thimras 的《Battle at sea》采样剪辑混音，配乐为 Emma_MA 的《Determined Pursuit》，两者均以 CC0 发布。[音效来源](https://opengameart.org/content/battle-at-sea) · [配乐来源](https://opengameart.org/content/determined-pursuit-epic-orchestra-loop) · [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
 
-## 本地 HTTP 接入
+## 服务端部署
+
+将项目复制到服务器的 `~/Projects/ricochet-lab`。首次迁移时一并带上原有的 `arena-data/` 和 `runs/`，以保留已发布的策略、头像和历史比赛。后续发布只更新代码与游戏资产。在项目目录执行：
+
+```sh
+mkdir -p arena-data runs
+ARENA_UID=$(id -u) ARENA_GID=$(id -g) PUBLIC_ORIGIN=https://tank.zehb.cn:228 docker compose up -d
+docker compose ps
+curl -fsS http://127.0.0.1:4173/api/health
+```
+
+默认映射端口为 4173，可用 `ARENA_PORT` 指定其他宿主端口。反向代理转发整个站点，`/api/rooms/<id>/events` 使用 SSE，需要持续转发响应。服务自动重启，坦克和已完成的战报通过宿主目录持久化。活动房间、排队任务和单步练习会话在内存中，发布重启前先让进行中的对局结束。
+
+公开部署时，新建坦克和提交批量比赛的响应会返回匿名创建者的 `ownerToken`。改名、上传头像、删除自己的训练记录时用 `Authorization: Bearer <ownerToken>`。服务器上的原有坦克仍可由维护者用 CLI 调整。
+
+## HTTP 接入
 
 `npm start -- --port 4174` 可指定端口。浏览器访问时使用 `ricochet.localhost`，保存各场战报或回放的 URL 可直接返回对应比赛。
 
 | 方法 | 路径 | 输入与输出 |
 | --- | --- | --- |
+| GET | `/api/health`、`/api/rules` | 服务状态、当前引擎版本、物理参数、地图尺寸、升级和终局判定，以及对应的引擎源码入口。 |
+| GET、POST | `/api/rooms` | 公开房间列表；新建可指定名称、容量、密码和地图种子，返回房主凭证。 |
+| POST | `/api/rooms/<id>/join`、`/start` 等 | 分别支持真人、本地运行的 agent、已注册策略或旁观。房主开赛；驾驶者用席位凭证访问观测和输入。完整路径见 skill。 |
+| POST | `/api/practice`、`/api/practice/<id>/step` | 用本地策略按决策周期推进当前引擎。返回观测、终局和可校验的回放。 |
+| POST、GET | `/api/training`、`/api/training/<id>` | 已注册的策略可异步批跑，每批最多 1000 局，默认 200 局。返回排队或进行中状态，完成后提供战报和回放。 |
 | GET | `/api/tanks`、`/api/tanks/<id>` | 坦克实例和当前策略版本 |
 | POST | `/api/tanks` | JSON `{"id":"scout","name":"Scout"}` |
 | PATCH | `/api/tanks/<id>` | JSON `{"name":"Scout II"}` |
