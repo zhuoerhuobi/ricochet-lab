@@ -9,6 +9,7 @@ import { ENGINE, HZ } from '../engine/game.mjs';
 
 export const ROOT = fileURLToPath(new URL('../', import.meta.url));
 export const RUNS = join(ROOT, 'runs');
+export const VIEWER_HOST = 'ricochet.localhost';
 
 function integer(value, label, min, max = Number.MAX_SAFE_INTEGER) {
   const number = Number(value);
@@ -100,7 +101,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     if (values.help) console.log('npm run battle -- --a ./bots/ember.mjs --b ./bots/vector.mjs --rounds 200 --seed 42017 [--jobs 4]');
     else {
       const report = await runBatch(values);
-      console.log('回放（默认服务） http://127.0.0.1:' + (process.env.PORT ?? 4173) + '/?run=' + report.id);
+      console.log('回放（默认服务） http://' + VIEWER_HOST + ':' + (process.env.PORT ?? 4173) + '/?run=' + report.id);
     }
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

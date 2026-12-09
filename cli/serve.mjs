@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { ROOT, RUNS, runBatch } from './battle.mjs';
+import { ROOT, RUNS, VIEWER_HOST, runBatch } from './battle.mjs';
 
 const { values } = parseArgs({ options: { port: { type: 'string' } } });
 const port = Number(values.port ?? process.env.PORT ?? 4173);
@@ -34,4 +34,4 @@ const server = createServer(async (request, response) => {
     else createReadStream(file).on('error', () => response.destroy()).pipe(response);
   } catch (err) { response.writeHead(err.code === 'ENOENT' ? 404 : 400).end(); }
 });
-server.listen(port, '127.0.0.1', () => console.log('折线竞技场  http://127.0.0.1:' + server.address().port));
+server.listen(port, '127.0.0.1', () => console.log('折线竞技场  http://' + VIEWER_HOST + ':' + server.address().port));
