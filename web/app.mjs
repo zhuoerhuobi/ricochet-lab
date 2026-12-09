@@ -58,6 +58,7 @@ function showView(next) {
 
 function fillReport() {
   const { bots, summary, count } = report;
+  field.setRoster(bots);
   $('series-mode').textContent = bots.length === 2 ? '1V1' : 'FFA';
   if (bots.length === 2) $('series-title').append(element('span', '', bots[0].name), element('em', '', 'vs'), element('span', '', bots[1].name));
   else $('series-title').textContent = bots.length + ' 人迷宫混战';

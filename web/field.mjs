@@ -13,6 +13,38 @@ const palettes = [
 ];
 const PAD = 22, TAU = Math.PI * 2;
 
+function nameWithin(ctx, name, maxWidth) {
+  if (ctx.measureText(name).width <= maxWidth) return name;
+  const letters = Array.from(name);
+  while (letters.length && ctx.measureText(letters.join('') + '…').width > maxWidth) letters.pop();
+  return letters.join('') + '…';
+}
+
+function drawNameplate(ctx, label, x, y, size, font, color, slot) {
+  const height = size + 4;
+  ctx.beginPath(); ctx.roundRect(x, y, label.width, height, 4);
+  ctx.fillStyle = '#10201ded'; ctx.fill();
+  ctx.lineWidth = 1; ctx.strokeStyle = color + '85'; ctx.stroke();
+
+  const left = x + 2, top = y + 2;
+  const image = label.image;
+  if (image?.naturalWidth) {
+    const edge = Math.min(image.naturalWidth, image.naturalHeight);
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(left, top, size, size, 2);
+    ctx.clip();
+    ctx.drawImage(image, (image.naturalWidth - edge) / 2, (image.naturalHeight - edge) / 2, edge, edge, left, top, size, size);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = color + '35'; ctx.fillRect(left, top, size, size);
+    ctx.font = 'bold ' + Math.max(7, size - 4) + 'px monospace';
+    ctx.textAlign = 'center'; ctx.fillStyle = color;
+    ctx.fillText(slot, left + size / 2, y + height / 2);
+  }
+  ctx.font = font; ctx.textAlign = 'left'; ctx.fillStyle = '#f1f4ed';
+  ctx.fillText(label.text, left + size + 4, y + height / 2);
+}
+
 function line(ctx, x1, y1, x2, y2, color, width = 1) {
   ctx.strokeStyle = color; ctx.lineWidth = width;
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -112,9 +144,6 @@ function tankArt(ctx, tank, fraction) {
     ctx.strokeStyle = color + 'a8'; ctx.lineWidth = 0.9;
     ctx.beginPath(); ctx.arc(0, 0, 17, 0.35, 1.10); ctx.stroke();
     ctx.beginPath(); ctx.arc(0, 0, 17, 3.49, 4.25); ctx.stroke();
-    ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#14221de6'; ctx.fillRect(-6, -26, 12, 10);
-    ctx.fillStyle = color; ctx.fillText(slotLabel(tank.id), 0, -21);
   } else ctx.globalAlpha = 0.57;
   ctx.rotate(radians(tank.heading - tank.headingDelta * fraction));
   ctx.fillStyle = '#0b1512a8'; ctx.fillRect(-11, -8, 24, 20);
@@ -193,11 +222,66 @@ export class Field {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.layer = document.createElement('canvas');
+    this.labels = [];
     this.resize = new ResizeObserver(([entry]) => {
       this.rect = entry.contentRect;
       if (this.replay) this.draw(this.replay);
     });
     this.resize.observe(canvas);
+  }
+
+  setRoster(bots) {
+    this.labels = bots.map(bot => {
+      const label = { name: bot.name };
+      if (bot.avatar) {
+        const image = new Image();
+        image.addEventListener('load', () => {
+          if (this.replay) this.draw(this.replay);
+        }, { once: true });
+        image.src = bot.avatar;
+        label.image = image;
+      }
+      return label;
+    });
+    this.font = null;
+  }
+
+  drawNameplates(tanks, fraction, dpr, width) {
+    const ctx = this.ctx, scale = this.scale / dpr;
+    const size = Math.max(10, Math.min(15, Math.round(12 * scale)));
+    const font = '600 ' + Math.max(8, Math.min(11, Math.round(9 * scale))) + 'px system-ui, sans-serif';
+    const maxText = Math.max(48, Math.min(76, Math.round(62 * scale)));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.textBaseline = 'middle';
+    if (font !== this.font || size !== this.avatarSize || maxText !== this.maxText) {
+      ctx.font = font;
+      for (const label of this.labels) {
+        label.text = nameWithin(ctx, label.name, maxText);
+        label.width = Math.ceil(ctx.measureText(label.text).width) + size + 10;
+      }
+      this.font = font; this.avatarSize = size; this.maxText = maxText;
+    }
+    const height = size + 4;
+    const placed = [];
+    for (const tank of tanks) {
+      if (!tank.alive) continue;
+      const label = this.labels[tank.id];
+      const x = this.ox / dpr + (tank.x - tank.vx * fraction / HZ) * scale;
+      const y = this.oy / dpr + (tank.y - tank.vy * fraction / HZ - 17) * scale - height;
+      placed.push({ id: tank.id, label, x: Math.max(2, Math.min(width - label.width - 2, x - label.width / 2)), y });
+    }
+    placed.sort((a, b) => b.y - a.y || a.id - b.id);
+    for (let i = 0; i < placed.length; i++) {
+      const box = placed[i];
+      for (let j = 0; j < i; j++) {
+        const other = placed[j];
+        if (box.x < other.x + other.label.width + 2 && other.x < box.x + box.label.width + 2 && box.y + height > other.y) {
+          box.y = other.y - height - 2;
+        }
+      }
+      box.y = Math.max(2, box.y);
+      drawNameplate(ctx, box.label, box.x, box.y, size, font, COLORS[box.id], slotLabel(box.id));
+    }
   }
 
   draw(replay, fraction = 0, effectAge = replay.game.outcome ? 10 : 0) {
@@ -222,5 +306,6 @@ export class Field {
     for (const tank of replay.game.tanks) tankArt(ctx, tank, fraction);
     for (const shot of replay.game.bullets) projectile(ctx, shot, fraction);
     effects(ctx, replay, replay.game.tick + effectAge);
+    this.drawNameplates(replay.game.tanks, fraction, dpr, width / dpr);
   }
 }
