@@ -2,6 +2,7 @@ import { HZ, radians } from '../engine/game.mjs';
 import { Replay } from '../engine/replay.mjs';
 import { COLORS, Field, HIT_EFFECT_TICKS, controlStatus, slotLabel } from './field.mjs';
 import { ArenaAudio } from './sound.mjs';
+import { reasonNames, showRoundResult } from './result.mjs';
 
 const $ = id => document.getElementById(id);
 const element = (tag, className, text) => {
@@ -10,7 +11,6 @@ const element = (tag, className, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
-const reasonNames = { direct: '直接命中', ricochet: '反弹命中', self: '反弹自伤', mutual: '全员出局', timeout: '限时平局' };
 const mapNames = { crossroads: '交叉通道', courtyards: '庭院与侧路', mirrored: '中心对称' };
 const number = new Intl.NumberFormat('zh-CN');
 const pad = n => String(n).padStart(3, '0');
@@ -196,6 +196,11 @@ function updateControls(force = false) {
   const changed = displayed.replay !== replay || displayed.playing !== playing ||
     displayed.view !== view || displayed.settling !== game.settling;
   if (!force && !changed && (displayed.tick === game.tick || (playing && game.tick - displayed.tick < 3))) return;
+  if (!game.outcome) $('replay-result').hidden = true;
+  else if (displayed.replay !== replay || displayed.tick !== game.tick) {
+    showRoundResult($('replay-result'), { ...game.outcome, ticks: game.tick, stats: game.tanks }, report.bots);
+  }
+  $('result-open').hidden = !game.outcome || !$('replay-result').hidden;
   if (changed || displayed.tick === record.ticks || game.outcome) {
     let status = playing ? '播放中' : '已暂停';
     if (game.outcome) {
@@ -277,6 +282,7 @@ function seek(tick) {
 async function selectRound(id, nextView = 'replay', autoplay = false) {
   const token = ++requestId;
   setPlaying(false); replay = null;
+  $('replay-result').hidden = $('result-open').hidden = true;
   roundId = id;
   $('round-title').textContent = '第 ' + pad(id) + ' 局';
   $('play-status').textContent = '读取中';
@@ -313,6 +319,21 @@ async function fullscreen() {
 $('nav-replay').onclick = () => { if (report) { showView('replay'); if (replay) field.draw(replay); } };
 $('nav-report').onclick = () => { if (report) showView('report'); };
 $('play').onclick = $('board').onclick = () => setPlaying(!playing);
+$('result-rewatch').onclick = () => { setPlaying(true); $('play').focus({ preventScroll: true }); };
+$('result-report').onclick = async () => {
+  try {
+    if (document.fullscreenElement === $('studio')) await document.exitFullscreen();
+    showView('report'); $('nav-report').focus({ preventScroll: true });
+  } catch (error) { notice(error.message); }
+};
+$('result-close').onclick = () => {
+  $('replay-result').hidden = true; $('result-open').hidden = false;
+  $('result-open').focus({ preventScroll: true });
+};
+$('result-open').onclick = () => {
+  $('replay-result').hidden = false; $('result-open').hidden = true;
+  $('result-close').focus({ preventScroll: true });
+};
 $('timeline').oninput = e => seek(Number(e.target.value));
 $('speed').onclick = () => {
   speed = speeds[(speeds.indexOf(speed) + 1) % speeds.length];

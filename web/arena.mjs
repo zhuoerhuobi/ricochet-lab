@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const selected = new Set();
 const deleting = new Set();
-let tanks = [], loaded = false, matchesRequest;
+let tanks = [], loaded = false, launching = false, matchesRequest;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -25,7 +25,7 @@ function updateSelection() {
   const ordered = [...selected].map(id => tanks.find(tank => tank.id === id)).filter(Boolean);
   $('selected-count').textContent = ordered.length + ' / 6 辆';
   $('selected-tanks').replaceChildren(...ordered.map(tank => el('span', '', tank.name)));
-  $('launch').disabled = ordered.length < 2;
+  $('launch').disabled = launching || ordered.length < 2;
   const driver = $('human-driver'), prior = driver.value;
   driver.replaceChildren(new Option('全部由 AI 驾驶', ''),
     ...ordered.map(tank => new Option('我驾驶 ' + tank.name, tank.id)));
@@ -123,6 +123,11 @@ function matchCard(match) {
   if (match.status === 'complete') {
     const replay = el('a', '', '看回放'), report = el('a', '', '看战报');
     replay.href = match.replay; report.href = match.replay + '&view=report';
+    if (match.mode === 'human') {
+      const result = el('a', '', '看结算');
+      result.href = '/play.html?match=' + encodeURIComponent(match.id);
+      actions.append(result);
+    }
     actions.append(replay, report);
   }
   if (match.mode === 'human' && match.status === 'running') {
@@ -181,7 +186,9 @@ $('create-tank').onsubmit = async event => {
   finally { button.disabled = false; }
 };
 $('start-match').onsubmit = async event => {
-  event.preventDefault(); $('launch').disabled = true;
+  event.preventDefault();
+  if (launching) return;
+  launching = true; $('launch').disabled = true;
   const data = new FormData(event.currentTarget);
   const seed = data.get('seed');
   const human = data.get('human');
@@ -196,7 +203,7 @@ $('start-match').onsubmit = async event => {
     $('launch-status').textContent = '比赛已启动 · ' + run.count + ' 局 · 种子 ' + run.seed;
     await loadMatches();
   } catch (error) { $('launch-status').textContent = error.message; }
-  finally { updateSelection(); }
+  finally { launching = false; updateSelection(); }
 };
 
 $('launch').disabled = true;

@@ -7,11 +7,20 @@
   padding: 28px 0 22px;
 }
 .arena-heading h1 { margin: 0; font: 750 clamp(33px, 4vw, 53px)/1.18 var(--sans); }
+.lobby-heading { position: sticky; top: 0; z-index: 3; background: var(--bg); padding-block: 16px; }
+.match-setup { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px 24px; align-items: end; margin-bottom: 20px; }
+#start-match { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 1.25fr); gap: 12px; align-items: end; }
+.match-setup .match-driver { margin-bottom: 0; }
+.match-lineup { min-width: 0; }
+#selected-count { color: var(--muted); font-size: 12px; }
+.match-setup .selected-tanks { padding: 4px 0 0; }
+.match-setup p { grid-column: 1 / -1; margin: 0; }
+.roster-refresh { margin-left: auto; }
 .arena-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 355px); gap: 23px; }
 .arena-section-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; }
 .arena-section-top > span, .arena-status { color: var(--muted); font-size: 12px; }
 .arena-status:empty { display: none; }
-.arena-side { align-content: start; }
+.arena-side { display: block; }
 .arena-panel, .tank-card, #create-tank {
   background: var(--panel);
   border: 1px solid var(--edge);
@@ -68,15 +77,15 @@
 .match-driver select { display: block; margin-top: 4px; width: 100%; max-width: none; min-height: 31px; }
 .match-inputs:has(#batch-rounds[hidden]) { grid-template-columns: 1fr; }
 #launch {
-  width: 100%;
-  margin-top: 11px;
-  padding: 7px;
+  min-height: 42px;
+  padding: 8px 22px;
   border: 0;
   border-radius: 4px;
   background: var(--orange);
   color: #291d16;
   font-weight: 700;
 }
+#launch:not(:disabled):hover { background: #ffaf82; }
 .matches { display: grid; gap: 8px; margin-top: 10px; max-height: 530px; overflow: auto; }
 .match-item { display: grid; gap: 6px; border-top: 1px solid var(--edge); padding-top: 8px; }
 .match-item strong { overflow-wrap: anywhere; }
@@ -86,8 +95,14 @@
 .match-actions a:hover, .text-button:hover { text-decoration: underline; }
 .text-button { padding: 3px; border: 0; background: transparent; color: var(--mint); font-size: 12px; }
 .match-delete { margin-left: auto; padding-block: 0; color: var(--orange); }
-@media (max-width: 860px) { .arena-layout { grid-template-columns: 1fr; } }
+@media (max-width: 860px) {
+  .arena-layout, .match-setup { grid-template-columns: 1fr; }
+  .match-lineup { display: flex; align-items: baseline; gap: 10px; }
+  #selected-count { white-space: nowrap; }
+}
 @media (max-width: 540px) {
   .tank-list { grid-template-columns: 1fr; }
   .arena-heading { padding: 20px 0 13px; }
+  #start-match { grid-template-columns: 1fr; gap: 6px; }
+  .lobby-heading { padding-block: 10px; }
 }

@@ -362,6 +362,54 @@ aside {
   position: relative;
   line-height: 0;
 }
+.round-result {
+  --result-accent: #f1cf84;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  overflow: auto;
+  padding: clamp(8px, 2vw, 24px);
+  background: #0a1512a6;
+  line-height: 1.4;
+}
+.round-result[data-outcome='loss'] { --result-accent: #f0a281; }
+.round-result[data-outcome='draw'] { --result-accent: #a7c7bd; }
+.round-result:focus-visible { outline: 1px solid var(--result-accent); outline-offset: -1px; }
+.result-card {
+  position: relative;
+  width: min(100%, 420px);
+  margin: auto;
+  padding: clamp(15px, 2.5vw, 26px);
+  border: 1px solid #556255;
+  border-top: 3px solid var(--result-accent);
+  border-radius: 7px;
+  background: #19231f;
+  box-shadow: 0 10px 36px #060d0b75;
+}
+.result-identity { display: flex; align-items: center; gap: 14px; }
+.result-badge {
+  flex: none; width: 48px; height: 48px; display: grid; place-items: center; overflow: hidden;
+  border: 1px solid var(--result-accent); border-radius: 8px; background: #27342d; color: var(--result-accent);
+  font: 700 30px/1 Barlow, var(--sans);
+}
+.result-badge img { width: 100%; height: 100%; object-fit: cover; background: white; }
+.result-copy { min-width: 0; }
+.result-copy h2 { margin: 0; color: var(--result-accent); font: 750 clamp(22px, 3vw, 36px)/1.16 var(--sans); overflow-wrap: anywhere; }
+.result-copy p { margin: 5px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.result-stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; padding: 12px 0; border-block: 1px solid var(--edge); }
+.result-stats > div { flex: 1; min-width: max-content; }
+.result-stats dt { color: var(--muted); font-size: 12px; }
+.result-stats dd { margin: 2px 0 0; font: 600 24px/1.1 Barlow, var(--sans); }
+.result-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.result-actions > * {
+  display: inline-flex; align-items: center; justify-content: center; padding: 7px 13px; min-height: 35px;
+  border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); background: #253129; font-weight: 600;
+}
+.result-actions > :hover { border-color: var(--result-accent); }
+.result-actions .primary { background: var(--result-accent); border-color: transparent; color: #19221c; }
+.result-close { position: absolute; top: 3px; right: 4px; width: 28px; height: 28px; border: 0; background: transparent; color: var(--muted); font-size: 20px; }
+#result-open { flex: none; border: 0; border-radius: 4px; background: #25382e; color: var(--mint); padding: 4px 8px; font-size: 12px; }
 #board {
   width: 100%;
   aspect-ratio: 812/492;

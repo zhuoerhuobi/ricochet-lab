@@ -432,9 +432,9 @@ export class Field {
     this.resize.observe(canvas);
   }
 
-  setRoster(bots) {
-    this.labels = bots.map(bot => {
-      const label = { name: bot.name };
+  setRoster(bots, human = -1) {
+    this.labels = bots.map((bot, seat) => {
+      const label = { name: seat === human ? '你 · ' + bot.name : bot.name };
       if (bot.avatar) {
         const image = new Image();
         image.addEventListener('load', () => {

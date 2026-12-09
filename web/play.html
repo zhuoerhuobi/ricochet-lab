@@ -10,38 +10,52 @@
   <link rel="stylesheet" href="/play.css">
   <title>真人对局 · Ricochet Lab</title>
 </head>
-<body>
-  <header class="topbar">
-    <div class="top-inner">
-      <a class="brand" href="/arena.html" aria-label="折线竞技场大厅">
+<body class="live-page">
+  <main id="live-screen" class="live-screen">
+    <header class="live-bar">
+      <a class="live-home" href="/arena.html" aria-label="返回坦克大厅">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>RICOCHET<span class="brand-light"> LAB</span></span>
+        大厅
       </a>
-      <nav aria-label="比赛视图"><a href="/arena.html">坦克大厅</a><a href="/">回放室</a></nav>
-    </div>
-  </header>
-  <main class="arena-page">
-    <header class="arena-heading"><h1>真人对局</h1><span id="live-seed" class="tank-id"></span></header>
+      <div class="live-title"><h1>真人对局</h1><strong id="game-status" role="status">准备中</strong></div>
+      <div class="live-actions">
+        <button id="live-start" class="arena-button" type="button" title="全屏开始驾驶（Enter）" disabled>开始驾驶</button>
+        <button id="live-fullscreen" class="arena-button" type="button" aria-pressed="false" title="切换全屏（F）">
+          <span class="fullscreen-icon" aria-hidden="true"></span><span id="screen-label">全屏</span>
+        </button>
+        <button id="live-sound" class="arena-button" type="button" aria-pressed="false">开启音效</button>
+      </div>
+    </header>
     <p id="connection" class="arena-status" role="status">正在连接比赛…</p>
-    <div id="live-layout" class="arena-layout" hidden>
-      <section class="studio">
-        <div class="stage-top"><strong id="game-status">准备中</strong><span id="live-clock" class="time">0.0 秒</span></div>
-        <div id="control-status" class="control-status" hidden></div>
-        <div class="board-wrap"><canvas id="board" width="812" height="492" tabindex="0" aria-label="真人坦克对战。方向键或 WASD 移动和转向，空格开火。"></canvas></div>
-        <div class="transport live-transport">
-          <button id="live-start" class="arena-button" disabled>开始驾驶</button>
-          <a id="live-replay" class="arena-button" hidden>回放本局</a>
-          <span class="controls"><kbd>↑ ↓ ← →</kbd> 或 <kbd>W A S D</kbd> 驾驶 <kbd>Space</kbd> 开火</span>
-          <button id="live-sound" class="text-button" aria-pressed="false">开启音效</button>
-        </div>
-      </section>
-      <aside class="arena-side">
-        <section class="arena-panel">
-          <div class="arena-section-top"><h2>参赛坦克</h2></div>
+    <section id="live-layout" aria-label="真人战场" hidden>
+      <div class="live-hud">
+        <b id="live-clock" class="live-clock"></b>
+        <span id="live-pilot" class="live-pilot"></span><span id="live-loadout"></span>
+        <span id="control-status" hidden></span>
+        <details id="live-participants">
+          <summary>参赛坦克</summary>
           <div id="live-roster" class="live-roster"></div>
+        </details>
+      </div>
+      <div class="board-wrap live-board">
+        <canvas id="board" width="812" height="492" tabindex="0" aria-label="真人坦克对战。方向键或 WASD 驾驶，空格开火，F 切换全屏。"></canvas>
+        <section id="live-result" class="round-result" tabindex="-1" aria-label="本局结算" hidden>
+          <div class="result-card">
+            <div class="result-content"></div>
+            <div class="result-actions">
+              <button id="live-rematch" class="primary" type="button" title="沿用参赛阵容，随机地图">再来一局</button>
+              <a id="live-replay" hidden>回放本局</a>
+              <a href="/arena.html">返回大厅</a>
+            </div>
+            <p id="rematch-status" class="arena-status" role="status"></p>
+          </div>
         </section>
-      </aside>
-    </div>
+      </div>
+      <div class="live-help">
+        <span><kbd>WASD</kbd> 或方向键驾驶　<kbd>Space</kbd> 开火　<kbd>F</kbd> 全屏</span>
+        <span id="live-seed" class="tank-id"></span>
+      </div>
+    </section>
   </main>
   <script type="module" src="/play.mjs"></script>
 </body>
