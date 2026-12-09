@@ -1,9 +1,10 @@
-import { cellAt, centerOf, createMaze } from './maze.mjs';
-import { circleHit, wallHit } from './geometry.mjs';
+import { cellAt, centerOf, createMaze, mazeStyle } from './maze.mjs';
+import { circleHit, legacyWallHit, reflectWall, wallHit } from './geometry.mjs';
 
 export const LEGACY_ENGINE = '1.0';
 export const PREVIOUS_ENGINE = '2.0';
-export const ENGINE = '3.0';
+export const REFERENCE_ENGINE = '3.0';
+export const ENGINE = '4.0';
 export const HZ = 60;
 export const DECISION_TICKS = 4;
 const OLD_RULES = Object.freeze({
@@ -25,6 +26,8 @@ const TWO_PI = Math.PI * 2;
 const sin = Float64Array.from({ length: HEADINGS }, (_, i) => Math.round(Math.sin(i * TWO_PI / HEADINGS) * 1e7) / 1e7);
 const cosine = heading => sin[(heading + HEADINGS / 4) & (HEADINGS - 1)];
 const snap = value => Math.round(value * 4096) / 4096;
+const SHOT_GRID = 2 ** 22;
+const snapShot = value => Math.round(value * SHOT_GRID) / SHOT_GRID;
 const mapBins = new WeakMap();
 export const radians = heading => heading * TWO_PI / HEADINGS;
 
@@ -52,7 +55,8 @@ export function createGame(seed, rotation = 0, players = 2, engine = ENGINE) {
   const large = seed >= 0x80000000;
   const dimensions = players === 2 ? (large ? [9, 7] : [7, 5])
     : players > 4 || large ? [13, 8] : [9, 7];
-  const map = createMaze(seed, players, engine === ENGINE ? dimensions : undefined);
+  const classicRules = engine === ENGINE || engine === REFERENCE_ENGINE;
+  const map = createMaze(seed, players, classicRules ? dimensions : undefined, engine === ENGINE ? mazeStyle(seed) : undefined);
   const starts = map.spawns.map((_, seat) => centerOf(map, map.spawns[(seat + Number(rotation)) % players]));
   const tanks = starts.map((p, id) => {
     const enemy = starts.reduce((closest, other) => {
@@ -67,7 +71,7 @@ export function createGame(seed, rotation = 0, players = 2, engine = ENGINE) {
       shots: 0, bounces: 0, selfHits: 0, kills: 0, distance: 0,
     };
   });
-  const rules = engine === ENGINE ? RULES : OLD_RULES;
+  const rules = classicRules ? RULES : OLD_RULES;
   return { engine, rules, map, bins: wallBins(map), tanks, bullets: [], tick: 0, serial: 0,
     settling: null, outcome: null, events: [], eliminations: [] };
 }
@@ -132,8 +136,9 @@ function fire(game, tank) {
   if (tank.cooldown || game.bullets.filter(b => b.owner === tank.id).length >= rules.maxShots) return;
   const dx = cosine(tank.heading), dy = sin[tank.heading];
   let distance = rules.muzzleDistance;
-  if (game.engine === ENGINE) {
-    const barrier = wallHit(game.map.walls, tank.x, tank.y, dx * distance, dy * distance, rules.bulletRadius);
+  if (game.engine === ENGINE || game.engine === REFERENCE_ENGINE) {
+    const sweep = game.engine === ENGINE ? wallHit : legacyWallHit;
+    const barrier = sweep(game.map.walls, tank.x, tank.y, dx * distance, dy * distance, rules.bulletRadius);
     if (barrier) distance = Math.max(0, distance * barrier.t - 0.01);
   }
   const x = tank.x + dx * distance, y = tank.y + dy * distance;
@@ -149,12 +154,16 @@ function fire(game, tank) {
 function advanceBullet(game, shot, hits) {
   const { maxBounces, bulletLifeTicks, selfHitGraceTicks, bulletRadius, tankRadius } = game.rules;
   const hitRadius = tankRadius + bulletRadius;
+  const rounded = game.engine === ENGINE;
+  const sweep = rounded ? wallHit : legacyWallHit;
+  const roundPosition = rounded ? snapShot : snap;
+  const clearance = rounded ? 4 / SHOT_GRID : 0.002;
   let remaining = 1 / HZ;
   // Zero-distance contacts at a wall seam leave the rest of this step for the next tick.
   for (let contact = 0; remaining > 1e-9 && contact < 8; contact++) {
     const dx = shot.vx * remaining, dy = shot.vy * remaining;
     const walls = game.bins[cellAt(game.map, shot.x, shot.y)];
-    const wall = wallHit(walls, shot.x, shot.y, dx, dy, bulletRadius);
+    const wall = sweep(walls, shot.x, shot.y, dx, dy, bulletRadius);
     let target = null, fraction = Infinity;
     for (const tank of game.tanks) {
       if (!tank.alive) continue;
@@ -178,13 +187,19 @@ function advanceBullet(game, shot, hits) {
       return false;
     }
     if (!wall) {
-      shot.x = snap(shot.x + dx); shot.y = snap(shot.y + dy);
+      shot.x = roundPosition(shot.x + dx); shot.y = roundPosition(shot.y + dy);
       break;
     }
-    shot.x = snap(shot.x + dx * wall.t + wall.nx * 0.002);
-    shot.y = snap(shot.y + dy * wall.t + wall.ny * 0.002);
-    if (wall.nx) shot.vx *= -1;
-    if (wall.ny) shot.vy *= -1;
+    shot.x = roundPosition(shot.x + dx * wall.t + wall.nx * clearance);
+    shot.y = roundPosition(shot.y + dy * wall.t + wall.ny * clearance);
+    if (rounded) {
+      const reflected = reflectWall(shot.vx, shot.vy, wall);
+      shot.vx = snapShot(reflected.vx);
+      shot.vy = snapShot(reflected.vy);
+    } else {
+      if (wall.nx) shot.vx *= -1;
+      if (wall.ny) shot.vy *= -1;
+    }
     shot.armed = true;
     game.events.push({ type: 'bounce', owner: shot.owner, x: shot.x, y: shot.y });
     shot.bounces++;
@@ -281,7 +296,7 @@ export function fingerprint(game) {
   for (const t of game.tanks) fields.push(t.x, t.y, t.heading, t.speed, t.cooldown, t.alive, t.shots, t.bounces, t.selfHits);
   for (const s of game.bullets) fields.push(s.id, s.owner, s.x, s.y, s.vx, s.vy, s.age, s.bounces, s.armed);
   if (game.engine !== LEGACY_ENGINE) fields.push(game.eliminations);
-  if (game.engine === ENGINE) fields.push(game.settling);
+  if (game.engine === ENGINE || game.engine === REFERENCE_ENGINE) fields.push(game.settling);
   let hash = 2166136261;
   const bytes = JSON.stringify(fields);
   for (let i = 0; i < bytes.length; i++) hash = Math.imul(hash ^ bytes.charCodeAt(i), 16777619);

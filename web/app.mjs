@@ -11,6 +11,7 @@ const element = (tag, className, text) => {
   return node;
 };
 const reasonNames = { direct: '直接命中', ricochet: '反弹命中', self: '反弹自伤', mutual: '全员出局', timeout: '限时平局' };
+const mapNames = { crossroads: '交叉通道', courtyards: '庭院与侧路', mirrored: '中心对称' };
 const number = new Intl.NumberFormat('zh-CN');
 const pad = n => String(n).padStart(3, '0');
 const stamp = ticks => {
@@ -201,7 +202,8 @@ function updateControls(force = false) {
     $('duration').textContent = stamp(record.ticks);
     $('timeline').max = record.ticks;
     $('round-meta').textContent = view === 'report' ? 'ENGINE ' + report.engine + '  /  ' + report.jobs + ' 个工作线程'
-      : 'MAP ' + record.seed + '  /  座位轮换 ' + (record.rotation ?? Number(record.swapped)) + '  /  校验 ' + record.digest;
+      : 'MAP ' + record.seed + (mapNames[game.map.style] ? '  /  ' + mapNames[game.map.style] : '') +
+        '  /  座位轮换 ' + (record.rotation ?? Number(record.swapped)) + '  /  校验 ' + record.digest;
   }
   const time = stamp(game.tick);
   if ($('position').textContent !== time) $('position').textContent = time;

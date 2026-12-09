@@ -1,5 +1,5 @@
 import { centerOf, randomFrom } from '../engine/maze.mjs';
-import { ENGINE, HZ, radians } from '../engine/game.mjs';
+import { HZ, radians } from '../engine/game.mjs';
 
 export const COLORS = ['#ff955e', '#79dac4', '#d5aff7', '#f3d77a', '#81bcfb', '#f894b3'];
 export const slotLabel = id => String.fromCharCode(65 + id);
@@ -313,7 +313,7 @@ function effects(ctx, replay, tick, art) {
     const bit = 1 << e.target;
     if (!(impacted & bit)) {
       if (!art.impacts.has(e)) art.impacts.set(e, prepareImpact(e));
-      if (replay.game.engine === ENGINE) burstChassis(ctx, e, age, art);
+      if (replay.game.rules.settleTicks > 0) burstChassis(ctx, e, age, art);
       else elimination(ctx, e, age, art);
     }
     impacted |= bit;
@@ -416,7 +416,7 @@ export class Field {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(this.layer, 0, 0);
     ctx.setTransform(this.scale, 0, 0, this.scale, this.ox, this.oy);
     for (const tank of replay.game.tanks) {
-      if (tank.alive || replay.game.engine !== ENGINE) tankArt(ctx, tank, fraction, replay.game.rules);
+      if (tank.alive || replay.game.rules.settleTicks === 0) tankArt(ctx, tank, fraction, replay.game.rules);
     }
     for (const shot of replay.game.bullets) projectile(ctx, shot, fraction, replay.game.rules.bulletRadius);
     effects(ctx, replay, replay.game.tick + effectAge, this.impactArt);

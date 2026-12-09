@@ -2,7 +2,7 @@
 // Ties preserve both normals at a convex corner or at a seam between two walls.
 const EPS = 1e-8;
 
-export function wallHit(walls, x, y, dx, dy, radius = 0) {
+export function legacyWallHit(walls, x, y, dx, dy, radius = 0) {
   let best = 2, nx = 0, ny = 0;
   for (const w of walls) {
     const left = w.x1 - radius, right = w.x2 + radius;
@@ -27,6 +27,66 @@ export function wallHit(walls, x, y, dx, dy, radius = 0) {
     }
   }
   return best <= 1 ? { t: best, nx, ny } : null;
+}
+
+// The offset of a rectangle by a disk has four straight faces and four quarter circles.
+export function wallHit(walls, x, y, dx, dy, radius = 0) {
+  if (!radius) return legacyWallHit(walls, x, y, dx, dy);
+  const speedSquared = dx * dx + dy * dy;
+  if (speedSquared < EPS * EPS) return null;
+  const minX = Math.min(x, x + dx) - radius, maxX = Math.max(x, x + dx) + radius;
+  const minY = Math.min(y, y + dy) - radius, maxY = Math.max(y, y + dy) + radius;
+  let best = 2, nx = 0, ny = 0, joint = false;
+
+  function accept(t, ux, uy) {
+    if (t < -EPS || t > 1 || t > best + EPS || dx * ux + dy * uy >= -EPS) return;
+    if (t < best - EPS) {
+      best = Math.max(0, t); nx = ux; ny = uy; joint = false;
+    } else if (!joint && Math.abs(nx * uy - ny * ux) > EPS) {
+      // Two distinct blocking surfaces meet at this contact, rather than a single rounded tip.
+      const length = Math.hypot(nx + ux, ny + uy);
+      nx = (nx + ux) / length; ny = (ny + uy) / length;
+      joint = true;
+    }
+  }
+
+  function corner(cx, cy, sx, sy) {
+    const ox = x - cx, oy = y - cy;
+    const approach = ox * dx + oy * dy;
+    if (approach >= 0) return;
+    const cross = ox * dy - oy * dx;
+    const discriminant = speedSquared * radius * radius - cross * cross;
+    // Exact tangency has no inward normal speed and does not reflect.
+    if (discriminant <= speedSquared * radius * radius * Number.EPSILON * 8) return;
+    const t = (-approach - Math.sqrt(discriminant)) / speedSquared;
+    if (t < -EPS || t > best + EPS || t > 1) return;
+    const px = ox + dx * t, py = oy + dy * t;
+    if (px * sx < -EPS || py * sy < -EPS) return;
+    accept(t, px / radius, py / radius);
+  }
+
+  for (const w of walls) {
+    if (w.x1 > maxX || w.x2 < minX || w.y1 > maxY || w.y2 < minY) continue;
+    if (Math.abs(dx) > EPS) {
+      const n = -Math.sign(dx), edge = dx > 0 ? w.x1 : w.x2;
+      const t = (edge + n * radius - x) / dx, yAtImpact = y + dy * t;
+      if (yAtImpact >= w.y1 - EPS && yAtImpact <= w.y2 + EPS) accept(t, n, 0);
+    }
+    if (Math.abs(dy) > EPS) {
+      const n = -Math.sign(dy), edge = dy > 0 ? w.y1 : w.y2;
+      const t = (edge + n * radius - y) / dy, xAtImpact = x + dx * t;
+      if (xAtImpact >= w.x1 - EPS && xAtImpact <= w.x2 + EPS) accept(t, 0, n);
+    }
+    corner(w.x1, w.y1, -1, -1); corner(w.x1, w.y2, -1, 1);
+    corner(w.x2, w.y1, 1, -1); corner(w.x2, w.y2, 1, 1);
+  }
+  return best <= 1 ? { t: best, nx, ny, joint } : null;
+}
+
+export function reflectWall(vx, vy, hit) {
+  if (hit.joint) return { vx: -vx, vy: -vy };
+  const projection = (vx * hit.nx + vy * hit.ny) / (hit.nx * hit.nx + hit.ny * hit.ny);
+  return { vx: vx - 2 * projection * hit.nx, vy: vy - 2 * projection * hit.ny };
 }
 
 export function circleHit(x, y, dx, dy, cx, cy, radius) {

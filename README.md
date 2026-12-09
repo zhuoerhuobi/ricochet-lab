@@ -64,7 +64,7 @@ export default function decide(obs, memory) {
 
 ### 几何、寻路和前向模拟
 
-- `wallHit(walls, x, y, dx, dy, radius)` 返回本段首次撞墙的 `{t,nx,ny}` 或 `null`。碰撞位置是起点加位移乘以 `t`。可用它枚举直射和反弹候选。
+- `wallHit(walls, x, y, dx, dy, radius)` 返回本段首次撞墙的 `{t,nx,ny,joint}` 或 `null`。碰撞位置是起点加位移乘以 `t`。圆形弹丸与墙角按圆弧求交，`reflectWall(vx, vy, hit)` 使用与引擎相同的法线反射。两条墙面恰好同时挡住弹丸时，`joint` 表示两面接触。
 - `circleHit`、`cellAt`、`centerOf` 提供弹丸与圆相交、网格定位和格子中心。基线的 `canSee`、`face`、`pursue`、`incoming`、`evade` 也可以直接使用。
 - `forkGame(obs)` 从观测复制一份可修改的局面。用 `step(sim, actions)` 推进一个 1/60 秒物理帧。动作数组按局内坦克 ID 排列，动作由 `packAction({move,turn,fire})` 编码，也可传 `IDLE`。从 `sim.tanks`、`sim.bullets`、`sim.events` 和 `sim.outcome` 读取结果。给不同候选各开一份分支，可比较反弹命中、自伤、脱离来弹和下一步出口。
 - 先冻结一个版本打基线，逐项引入反弹躲避、反弹攻击或站位评分。使用相同对手、种子和轮换局数，借助战报与败局回放定位变化。
@@ -90,9 +90,11 @@ npm run battle -- --a ./agents/gemini-carbon.mjs --b ./bots/vector.mjs --rounds 
 
 3.0 的基础炮弹和底盘比例参考坦克回廊。在 64 单位格子里，前进和倒车均为 80 单位/秒，转速 3 弧度/秒，弹速 120 单位/秒。每车最多 5 发同时在场，开火间隔 0.15 秒。弹丸在 10 秒内持续反弹，碰到己方炮弹照常淘汰，只有未反弹的新弹在前 0.25 秒享有出膛宽限。炮口贴墙时发射点限制在墙的近侧。[坦克回廊参数](https://github.com/AbyssWhalen/tank-trouble/blob/master/src/config.js) · [自伤与炮口代码](https://github.com/AbyssWhalen/tank-trouble/blob/master/src/bullet.js#L100)
 
-残弹结算参考 Killfield。只剩一辆时继续模拟 3 秒，存活者仍能移动；若又出局，从该次击毁重新计时，结果记平。每局重新生成迷宫，双车为 7×5 或 9×7 格，三至四车为 9×7 或 13×8 格，五至六车为 13×8 格。AI 联赛使用普通炮弹、2–6 车、60 Hz 物理和 45 秒批跑时限。击毁通过原创的车体碎片、烟尘和合成声音表现。[Killfield 结算参数](https://github.com/Cichlider/killfield/blob/main/engine/src/constants.rs#L28-L35)
+残弹结算参考 Killfield。只剩一辆时继续模拟 3 秒，存活者仍能移动；若又出局，从该次击毁重新计时，结果记平。AI 联赛使用普通炮弹、2–6 车、60 Hz 物理和 45 秒批跑时限。击毁通过原创的车体碎片、烟尘和合成声音表现。[Killfield 结算参数](https://github.com/Cichlider/killfield/blob/main/engine/src/constants.rs#L28-L35)
 
-每局战报记录淘汰帧、击毁、自伤、反弹、出生位和结果摘要。网页可逐帧重演并核对摘要，1.0 和 2.0 的回放按各自规则重演。
+4.0 迷宫按种子生成交叉通道、庭院与侧路或中心对称布局。出生点优先选多出口的格子，尽量隔开视线和通路距离。双车在对称图上成对出生。双车地图为 7×5 或 9×7 格，三至四车为 9×7 或 13×8 格，五至六车为 13×8 格。
+
+每局战报记录布局类型、淘汰帧、击毁、自伤、反弹、出生位和结果摘要。网页可逐帧重演并核对摘要，1.0 至 3.0 的回放按各自规则重演。
 
 ## 本地 HTTP 接入
 

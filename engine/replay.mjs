@@ -1,4 +1,4 @@
-import { createGame, ENGINE, LEGACY_ENGINE, PREVIOUS_ENGINE, fingerprint, HZ, step } from './game.mjs';
+import { createGame, ENGINE, LEGACY_ENGINE, PREVIOUS_ENGINE, REFERENCE_ENGINE, fingerprint, HZ, step } from './game.mjs';
 
 function copyState(game) {
   return {
@@ -10,7 +10,7 @@ function copyState(game) {
 
 export class Replay {
   constructor(record) {
-    if (![ENGINE, PREVIOUS_ENGINE, LEGACY_ENGINE].includes(record.engine)) throw new Error('此回放需要引擎 ' + record.engine);
+    if (![ENGINE, REFERENCE_ENGINE, PREVIOUS_ENGINE, LEGACY_ENGINE].includes(record.engine)) throw new Error('此回放需要引擎 ' + record.engine);
     if (!record.inputs?.length || record.inputs[0][0] !== 0) throw new Error('缺少起始动作');
     this.record = record;
     this.game = createGame(record.seed, record.rotation ?? Number(record.swapped), record.bots?.length ?? 2, record.engine);

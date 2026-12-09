@@ -53,7 +53,7 @@ export function advanceRound(sim, humanAction = IDLE) {
 export function finishRound({ game, index, seed, rotation, bots, inputs }) {
   const names = bots.map(bot => bot.name);
   const round = {
-    id: index + 1, seed, rotation, ticks: game.tick, ...game.outcome, digest: fingerprint(game),
+    id: index + 1, seed, rotation, mapStyle: game.map.style, ticks: game.tick, ...game.outcome, digest: fingerprint(game),
     eliminations: game.eliminations,
     stats: game.tanks.map(t => ({ shots: t.shots, bounces: t.bounces, selfHits: t.selfHits, kills: t.kills, distance: Math.round(t.distance) })),
   };
