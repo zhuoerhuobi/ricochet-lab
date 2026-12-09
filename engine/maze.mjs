@@ -1,0 +1,102 @@
+export const CELL = 64;
+export const COLS = 12;
+export const ROWS = 7;
+const WALL_HALF = 3.5;
+
+export function randomFrom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let n = Math.imul(state ^ (state >>> 15), 1 | state);
+    n ^= n + Math.imul(n ^ (n >>> 7), 61 | n);
+    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function pairSeed(seed, pair) {
+  // An odd multiplier permutes the 32-bit seed space. Both legs use the same value.
+  return (seed + Math.imul(pair, 0x9e3779b1)) >>> 0;
+}
+
+export function createMaze(seed) {
+  const random = randomFrom(seed);
+  const count = COLS * ROWS;
+  const parent = Array.from({ length: count }, (_, i) => i);
+  const links = Array.from({ length: count }, () => []);
+  const edges = [];
+  for (let i = 0; i < count; i++) {
+    if (i % COLS < COLS - 1) edges.push([i, i + 1]);
+    if (i + COLS < count) edges.push([i, i + COLS]);
+  }
+  for (let i = edges.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [edges[i], edges[j]] = [edges[j], edges[i]];
+  }
+  function root(i) {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  }
+  for (const [a, b] of edges) {
+    const first = root(a), second = root(b);
+    if (first === second && random() >= 0.30) continue;
+    parent[first] = second;
+    links[a].push(b);
+    links[b].push(a);
+  }
+
+  // Merge adjoining runs. Rendering, path planning and collision use the same walls.
+  const walls = [];
+  function scan(lines, cells, closed, horizontal) {
+    for (let line = 0; line <= lines; line++) {
+      let start = -1;
+      for (let i = 0; i <= cells; i++) {
+        if (i < cells && closed(line, i)) {
+          if (start === -1) start = i;
+        } else if (start !== -1) {
+          const fixed = line * CELL, from = start * CELL, to = i * CELL;
+          const x1 = horizontal ? from : fixed, x2 = horizontal ? to : fixed;
+          const y1 = horizontal ? fixed : from, y2 = horizontal ? fixed : to;
+          walls.push(Object.freeze({
+            x1: x1 - WALL_HALF, y1: y1 - WALL_HALF,
+            x2: x2 + WALL_HALF, y2: y2 + WALL_HALF, horizontal,
+          }));
+          start = -1;
+        }
+      }
+    }
+  }
+  scan(ROWS, COLS, (y, x) => y === 0 || y === ROWS || !links[y * COLS + x].includes((y - 1) * COLS + x), true);
+  scan(COLS, ROWS, (x, y) => x === 0 || x === COLS || !links[y * COLS + x].includes(y * COLS + x - 1), false);
+
+  // Pick a distant second start by corridor distance.
+  const start = Math.floor(random() * count);
+  const distance = Array(count).fill(-1), queue = [start];
+  distance[start] = 0;
+  for (let k = 0; k < queue.length; k++) {
+    for (const next of links[queue[k]]) {
+      if (distance[next] !== -1) continue;
+      distance[next] = distance[queue[k]] + 1;
+      queue.push(next);
+    }
+  }
+  const far = queue.filter(id => distance[id] >= distance[queue.at(-1)] - 1);
+  const end = far[Math.floor(random() * far.length)];
+  return Object.freeze({
+    seed, cols: COLS, rows: ROWS, cell: CELL, width: COLS * CELL, height: ROWS * CELL,
+    links: Object.freeze(links.map(row => Object.freeze(row))),
+    walls: Object.freeze(walls), spawns: Object.freeze([start, end]),
+  });
+}
+
+export function centerOf(map, id) {
+  return { x: ((id % map.cols) + 0.5) * map.cell, y: (Math.floor(id / map.cols) + 0.5) * map.cell };
+}
+
+export function cellAt(map, x, y) {
+  const col = Math.max(0, Math.min(map.cols - 1, Math.floor(x / map.cell)));
+  const row = Math.max(0, Math.min(map.rows - 1, Math.floor(y / map.cell)));
+  return row * map.cols + col;
+}

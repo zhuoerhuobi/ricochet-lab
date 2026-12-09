@@ -1,0 +1,12 @@
+{
+  "name": "ricochet-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "折线竞技场 · 可复现的迷宫坦克脚本对战",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "battle": "node cli/battle.mjs",
+    "start": "node cli/serve.mjs"
+  }
+}
