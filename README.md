@@ -108,6 +108,7 @@ npm run battle -- --a ./agents/gemini-carbon.mjs --b ./bots/vector.mjs --rounds 
 | PUT | `/api/tanks/<id>/avatar` | 原始图片字节 |
 | POST | `/api/matches` | JSON `{"tanks":["gpt-astra","gemini-carbon"],"rounds":200,"seed":42017,"jobs":2}`。返回 202 与比赛 ID，可继续发起下一场。 |
 | GET | `/api/matches/<id>` | `running`、`complete` 或 `failed`，完成后返回报告和回放地址。 |
+| DELETE | `/api/matches/<id>` | 删除已完成或失败的比赛记录，同时删除该场战报和回放。返回 `{"id":"<id>"}`。 |
 | GET | `/api/matches` | 网页启动的进行中比赛及已落盘的近期比赛，包含 CLI 比赛。 |
 
 策略发布走本地 CLI。工作线程执行受信任的本地 JavaScript。异常报告选手和帧号，单局实际计算超过 30 秒则终止该场批跑。完整战报保存在 `runs/<id>/report.json`，回放在 `runs/<id>/replays/<局号>.json`。浏览器里的「下载战报」会下载同一份 JSON。

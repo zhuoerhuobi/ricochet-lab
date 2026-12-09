@@ -339,6 +339,7 @@ window.render_game_to_text = () => JSON.stringify(replay ? {
 async function init() {
   const params = new URLSearchParams(location.search);
   const id = params.get('run') || (await json('/runs/latest.json')).id;
+  if (!id) { notice('还没有可回放的比赛'); return; }
   base = '/runs/' + encodeURIComponent(id);
   report = await json(base + '/report.json');
   fillReport(); renderList();

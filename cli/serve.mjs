@@ -1,18 +1,16 @@
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { access, stat } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { runBatch } from './battle.mjs';
 import { ROOT, RUNS, VIEWER_HOST } from './paths.mjs';
 import { AVATARS } from './tanks.mjs';
-import { api } from './api.mjs';
+import { api, latestMatchId } from './api.mjs';
 
 const { values } = parseArgs({ options: { port: { type: 'string' } } });
 const port = Number(values.port ?? process.env.PORT ?? 4173);
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('端口无效');
-try { await access(join(RUNS, 'latest.json')); }
-catch (err) { if (err.code === 'ENOENT') await runBatch(); else throw err; }
+await mkdir(RUNS, { recursive: true });
 
 const mime = {
   '.html': 'text/html', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2',
@@ -32,6 +30,11 @@ const server = createServer(async (request, response) => {
     if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405, { Allow: 'GET, HEAD' }).end(); return; }
     const scopes = { engine: join(ROOT, 'engine'), runs: RUNS, avatars: AVATARS };
     const base = Object.hasOwn(scopes, parts[0]) ? scopes[parts.shift()] : join(ROOT, 'web');
+    if (base === RUNS && parts.length === 1 && parts[0] === 'latest.json') {
+      const body = JSON.stringify({ id: await latestMatchId() });
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return response.end(request.method === 'HEAD' ? undefined : body);
+    }
     if (base === AVATARS && (parts.length !== 1 || !/^[a-f0-9]{64}\.(png|jpg|webp)$/.test(parts[0]))) {
       response.writeHead(404).end(); return;
     }

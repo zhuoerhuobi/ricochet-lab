@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id);
 const selected = new Set();
-let tanks = [], loaded = false, refreshingMatches = false;
+const deleting = new Set();
+let tanks = [], loaded = false, matchesRequest;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -118,27 +119,51 @@ function matchCard(match) {
     : match.status === 'failed' ? '失败' : '已完成 · ' + match.count + ' 局';
   const mode = match.mode === 'human' ? '真人 · ' : '';
   card.append(el('strong', '', caption), el('div', 'match-meta', mode + state + ' · ' + new Date(match.startedAt).toLocaleString('zh-CN')));
+  const actions = el('div', 'match-actions');
   if (match.status === 'complete') {
-    const actions = el('div', 'match-actions'), replay = el('a', '', '看回放'), report = el('a', '', '看战报');
+    const replay = el('a', '', '看回放'), report = el('a', '', '看战报');
     replay.href = match.replay; report.href = match.replay + '&view=report';
-    actions.append(replay, report); card.append(actions);
+    actions.append(replay, report);
   }
   if (match.mode === 'human' && match.status === 'running') {
-    const actions = el('div', 'match-actions'), play = el('a', '', '进入真人对局');
-    play.href = match.play; actions.append(play); card.append(actions);
+    const play = el('a', '', '进入真人对局');
+    play.href = match.play; actions.append(play);
   }
+  if (match.status !== 'running') {
+    const remove = el('button', 'text-button match-delete', '删除');
+    remove.type = 'button'; remove.disabled = deleting.has(match.id);
+    remove.onclick = () => deleteMatch(match, remove);
+    actions.append(remove);
+  }
+  if (actions.childElementCount) card.append(actions);
   if (match.error) card.append(el('div', 'match-error', match.error));
   return card;
 }
 
-async function loadMatches() {
-  if (refreshingMatches) return;
-  refreshingMatches = true;
+async function deleteMatch(match, button) {
+  const prompt = match.status === 'complete' ? '删除这场比赛的战报与全部回放？' : '删除这条失败记录？';
+  if (!window.confirm(prompt)) return;
+  deleting.add(match.id);
+  button.disabled = true;
+  const status = $('match-status');
+  status.textContent = '';
   try {
-    const matches = await request('matches');
+    await request('matches/' + match.id, { method: 'DELETE' });
+    status.textContent = '记录已删除';
+  } catch (error) { status.textContent = error.message; }
+  finally {
+    await matchesRequest;
+    deleting.delete(match.id);
+    await loadMatches();
+  }
+}
+
+function loadMatches() {
+  matchesRequest ??= request('matches').then(matches => {
     $('matches').replaceChildren(...(matches.length ? matches.map(matchCard) : [el('div', 'match-meta', '还没有比赛')]));
-  } catch (error) { $('matches').replaceChildren(el('div', 'match-error', error.message)); }
-  finally { refreshingMatches = false; }
+  }).catch(error => { $('matches').replaceChildren(el('div', 'match-error', error.message)); })
+    .finally(() => { matchesRequest = null; });
+  return matchesRequest;
 }
 
 $('refresh-tanks').onclick = loadTanks;

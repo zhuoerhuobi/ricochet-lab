@@ -56,15 +56,8 @@ export function makeReport({ id, startedAt, seed, jobs, mode }, bots, results, e
 }
 
 export async function publishReport(directory, report) {
-  const { id } = report, pointer = join(RUNS, '.latest-' + id);
-  try {
-    await writeFile(join(directory, 'report.json'), JSON.stringify(report, null, 2));
-    await rename(directory, join(RUNS, id));
-    await writeFile(pointer, JSON.stringify({ id }));
-    await rename(pointer, join(RUNS, 'latest.json'));
-  } finally {
-    await rm(pointer, { force: true });
-  }
+  await writeFile(join(directory, 'report.json'), JSON.stringify(report, null, 2));
+  await rename(directory, join(RUNS, report.id));
 }
 
 export async function runPrepared(prepared, progress = () => {}) {
