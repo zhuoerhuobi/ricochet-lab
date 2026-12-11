@@ -8,39 +8,31 @@ import { usePilot } from '../lib/pilot';
 import { roundResult } from '../lib/timeline';
 import { slotLabel } from '../renderer/palette';
 import { Icon, Notice, useTask } from './ui';
-import {
-  difficultyNames,
-  LoadState,
-  Metrics,
-  Progress,
-  SectionTitle,
-  TankGroups,
-  useCopy,
-} from './workbench-ui';
+import { Chips, opponents, LoadState, Progress, useCopy } from './workbench-ui';
 
 function ReportCard({ report, tank, idea }: { report: MatchReportV2; tank?: TankDto; idea: string }) {
   const { myTanks } = usePilot();
-  const preferred = report.bots.findIndex(b => b.id === tank?.id);
-  const owned = report.bots.findIndex(b => myTanks.some(t => t.id === b.id));
+  const preferred = report.bots.findIndex((b) => b.id === tank?.id);
+  const owned = report.bots.findIndex((b) => myTanks.some((t) => t.id === b.id));
   const [chosen, setChosen] = useState<number | null>(null);
   const side = chosen ?? (preferred >= 0 ? preferred : Math.max(0, owned));
   const bot = report.bots[side]!,
-    totals = report.summary.totals[side]!,
     wins = report.summary.wins[side]!,
     draws = report.summary.draws;
   const rules = useResource(report.modeId, () => api.rules(report.modeId));
   const task = useTask(),
     { copy, feedback } = useCopy();
   return (
-    <section className="panel instrument">
-      <SectionTitle
-        code="AFTER ACTION REPORT"
-        title="训练战报"
-        aside={<span className="acid-badge">{report.count} 局已完成</span>}
-      />
+    <section className="stack report">
+      <strong className="win-rate">{Math.round((100 * wins) / report.count)}%</strong>
+      <div className="chips">
+        {[wins + ' 胜', draws + ' 平', report.count - wins - draws + ' 负'].map((v) => (
+          <span key={v}>{v}</span>
+        ))}
+      </div>
       <label className="form-field">
         复盘视角
-        <select value={side} onChange={e => setChosen(Number(e.target.value))}>
+        <select value={side} onChange={(e) => setChosen(Number(e.target.value))}>
           {report.bots.map((b, i) => (
             <option value={i} key={i}>
               {slotLabel(i)} · {b.name}
@@ -48,17 +40,8 @@ function ReportCard({ report, tank, idea }: { report: MatchReportV2; tank?: Tank
           ))}
         </select>
       </label>
-      <Metrics
-        entries={[
-          ['胜率', ((100 * wins) / report.count).toFixed(1) + '%'],
-          ['胜 / 平 / 负', [wins, draws, report.count - wins - draws].join(' / ')],
-          ['击毁', totals.kills],
-          ['自伤', totals.selfHits],
-          ['升级', totals.upgrades],
-        ]}
-      />
       <div className="round-strip" aria-label="逐局回放">
-        {report.rounds.map(r => (
+        {report.rounds.map((r) => (
           <Link
             className="round-chip"
             key={r.roundIndex}
@@ -74,7 +57,7 @@ function ReportCard({ report, tank, idea }: { report: MatchReportV2; tank?: Tank
           disabled={!rules.data || task.busy}
           onClick={() =>
             void task.run(async () => {
-              const mine = bot.kind === 'bot' && myTanks.some(t => t.id === bot.id);
+              const mine = bot.kind === 'bot' && myTanks.some((t) => t.id === bot.id);
               const source = mine ? (await api.strategy(bot.id)).source : null;
               await copy(buildReviewPrompt(rules.data!, report, side, source, idea));
             })
@@ -84,9 +67,6 @@ function ReportCard({ report, tank, idea }: { report: MatchReportV2; tank?: Tank
           复制战报给 AI 复盘
         </button>
       </div>
-      <p className="muted small">
-        附带所选座次的胜平负、出局原因及最多四局样例。自有 AI 坦克会附上当前装备源码。
-      </p>
       <Notice text={task.error || rules.error} />
       {feedback}
     </section>
@@ -97,14 +77,15 @@ export function WorkshopTraining({
   idea,
   matchId,
   setMatch,
+  paste,
 }: {
   tank?: TankDto;
   idea: string;
   matchId: string;
   setMatch: (id: string) => void;
+  paste: () => void;
 }) {
-  const { allTanks } = usePilot(),
-    task = useTask();
+  const task = useTask();
   const [opponent, setOpponent] = useState('practice-easy'),
     [rounds, setRounds] = useState(100);
   const { job, error, retry } = useMatchJob(matchId),
@@ -113,55 +94,35 @@ export function WorkshopTraining({
   function launch(count: number) {
     if (tank)
       void task.run(async () =>
-        setMatch((await api.training({ tanks: [tank.id, opponent], rounds: count })).id),
+        setMatch(
+          (
+            await api.training({
+              tanks: [tank.id, ...(opponent === 'all' ? opponents.map(([id]) => id) : [opponent])],
+              rounds: count,
+            })
+          ).id,
+        ),
       );
   }
   return (
     <div className="stack">
       {tank && (
-        <section className="panel instrument">
-          <SectionTitle code="TRAINING RANGE" title="选择训练对手" />
-          <div className="tabs preset-chips">
-            {Object.entries(difficultyNames).map(([k, name]) => (
-              <button
-                key={k}
-                aria-pressed={opponent === 'practice-' + k}
-                onClick={() => setOpponent('practice-' + k)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-          <div className="form-pair">
-            <label className="form-field">
-              对手
-              <select value={opponent} onChange={e => setOpponent(e.target.value)}>
-                <TankGroups tanks={allTanks} />
-              </select>
-            </label>
-            <label className="form-field">
-              训练局数
-              <select value={rounds} onChange={e => setRounds(Number(e.target.value))}>
-                {[20, 50, 100].map(n => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="actions">
-            <button className="secondary" disabled={task.busy || working} onClick={() => launch(1)}>
-              挑战 1 局
-            </button>
-            <button className="primary" disabled={task.busy || working} onClick={() => launch(rounds)}>
-              训练 {rounds} 局
-            </button>
-          </div>
+        <section className="stack">
+          <Chips choices={[...opponents, ['all', '全部']]} value={opponent} choose={setOpponent} />
+          <Chips
+            choices={[1, 20, 50, 100].map((n) => [n, n + ' 局'] as const)}
+            value={rounds}
+            choose={setRounds}
+          />
+          <button className="primary" disabled={task.busy || working} onClick={() => launch(rounds)}>
+            开始训练
+          </button>
           <Notice text={task.error} />
         </section>
       )}
       {matchId && (
         <>
-          {job && (
+          {job && job.status !== 'complete' && (
             <div className="panel instrument">
               <Progress job={job} />
               <Notice text={job.error ?? undefined} />
@@ -176,11 +137,11 @@ export function WorkshopTraining({
             ))}
         </>
       )}
-      {!matchId && (
-        <div className="panel instrument">
-          <SectionTitle code="AFTER ACTION REPORT" title="尚无本次战报" />
-          <p className="muted">完成一局挑战或一组训练后，就能逐局回看并复制给 AI 复盘。</p>
-        </div>
+      {!matchId && !tank && <p className="muted">坦克上阵后即可开始训练。</p>}
+      {report.data && (
+        <button className="secondary" onClick={paste}>
+          去粘贴新代码 →
+        </button>
       )}
     </div>
   );

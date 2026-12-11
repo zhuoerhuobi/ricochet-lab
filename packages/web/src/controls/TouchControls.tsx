@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState, type PointerEvent as PE } from 'react';
+import { Icon } from '../components/ui';
+import { storage } from '../lib/storage';
 import { idle, joystickVector, type Drive } from './joystick';
 
 export function TouchControls({
   mode,
+  ammoReady,
+  ammoMax,
   onChange,
 }: {
+  ammoReady: number;
+  ammoMax: number;
   mode: 'joystick' | 'dpad';
   onChange: (drive: Drive) => void;
 }) {
@@ -83,7 +89,7 @@ export function TouchControls({
       <button
         type="button"
         aria-label={aria}
-        className={key === 'fire' ? 'trigger' : ''}
+        className={'direction-' + key}
         data-pressed={pressed.includes(key)}
         {...bind(key)}
       >
@@ -92,24 +98,54 @@ export function TouchControls({
     );
   }
   return (
-    <div className="touch-controls" aria-label="触屏驾驶">
+    <div className="thumb-deck" aria-label="触屏驾驶">
       {mode === 'joystick' ? (
         <div className="stick" aria-label="方向摇杆" {...bind('stick')}>
+          {pressed.includes('stick') && Math.hypot(thumb[0]!, thumb[1]!) > 4 && (
+            <i style={{ transform: 'rotate(' + Math.atan2(thumb[1]!, thumb[0]!) + 'rad)' }} />
+          )}
           <span style={{ transform: 'translate(' + thumb[0] + 'px,' + thumb[1] + 'px)' }} />
         </div>
       ) : (
-        <>
-          <div>
-            {button('left', '◀', '左转')}
-            {button('right', '▶', '右转')}
-          </div>
-          <div>
-            {button('up', '▲', '前进')}
-            {button('down', '▼', '倒车')}
-          </div>
-        </>
+        <div className="dpad">
+          {button('left', '◀', '左转')}
+          {button('right', '▶', '右转')}
+          {button('up', '▲', '前进')}
+          {button('down', '▼', '倒车')}
+        </div>
       )}
-      {button('fire', '开火', '开火')}
+      <button
+        className="control-mode"
+        onClick={() => storage.prefer('touchControlMode', mode === 'joystick' ? 'dpad' : 'joystick')}
+      >
+        {mode === 'joystick' ? '摇杆' : '方向'}
+      </button>
+      <button
+        className="fire-pad"
+        aria-label="开火"
+        data-empty={!ammoReady}
+        data-pressed={pressed.includes('fire')}
+        {...bind('fire')}
+      >
+        <svg className="ammo-ring" aria-hidden="true" viewBox="0 0 100 100">
+          {Array.from({ length: ammoMax }, (_, i) => (
+            <circle
+              key={i}
+              cx="50"
+              cy="50"
+              r="47"
+              fill="none"
+              stroke={i < ammoReady ? '#e3fa75' : '#343d30'}
+              strokeWidth="4"
+              pathLength="100"
+              strokeDasharray={`${90 / ammoMax} 100`}
+              transform={`rotate(${-90 + (360 * i) / ammoMax} 50 50)`}
+            />
+          ))}
+        </svg>
+        <Icon name="crosshair" size={25} />
+        开火
+      </button>
     </div>
   );
 }

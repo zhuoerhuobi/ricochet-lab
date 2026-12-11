@@ -52,7 +52,7 @@ export function circle(ctx: Ctx, x: number, y: number, radius: number, color: st
   ctx.fill();
 }
 
-export function buildFloor(ctx: Ctx, map: ArenaMap) {
+export function buildFloor(ctx: Ctx, map: ArenaMap, rotated: boolean) {
   const { width: w, height: h, cell } = map;
   const rng = randomFrom(map.seed ^ 0x522cef);
   ctx.fillStyle = '#15201d';
@@ -127,14 +127,21 @@ export function buildFloor(ctx: Ctx, map: ArenaMap) {
   ctx.fillStyle = '#879d8e';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  function gridLabel(text: string, x: number, y: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (rotated) ctx.rotate(-Math.PI / 2);
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
   for (let c = 0; c < map.cols; c++) {
     const x = (c + 0.5) * cell;
-    ctx.fillText(String.fromCharCode(65 + c), x, -11);
+    gridLabel(String.fromCharCode(65 + c), x, -11);
     line(ctx, x, h + 8, x, h + 11, '#60786a');
   }
   for (let r = 0; r < map.rows; r++) {
     const y = (r + 0.5) * cell;
-    ctx.fillText(String(r + 1), -11, y);
+    gridLabel(String(r + 1), -11, y);
     line(ctx, w + 8, y, w + 11, y, '#60786a');
   }
   for (const [x, y, sx, sy] of [

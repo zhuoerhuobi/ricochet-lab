@@ -11,7 +11,7 @@ type Source =
   | { feed: FieldFeed }
   | { replay: Replay; roster?: Roster }
   | { game: GameState; events: readonly GameEvent[]; roster: Roster };
-export function BattleCanvas(props: Source & { label?: string; muted?: boolean }) {
+export function BattleCanvas(props: Source & { label?: string; muted?: boolean; fitPortrait?: boolean }) {
   const element = useRef<HTMLCanvasElement>(null),
     current = useRef(props);
   current.current = props;
@@ -28,7 +28,8 @@ export function BattleCanvas(props: Source & { label?: string; muted?: boolean }
   }, [feed, props.muted]);
   useEffect(() => {
     const node = element.current!,
-      view = new FieldRenderer(node);
+      view = new FieldRenderer(node, props.fitPortrait);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let shake = storage.preference('screenShake'),
       raf = 0,
       width = node.clientWidth,
@@ -47,7 +48,7 @@ export function BattleCanvas(props: Source & { label?: string; muted?: boolean }
       const p = current.current;
       if (width && height && !document.hidden) {
         view.resize(width, height, window.devicePixelRatio || 1);
-        if ('feed' in p) view.drawLive(p.feed, p.feed.fraction(now), shake);
+        if ('feed' in p) view.drawLive(p.feed, p.feed.fraction(now), shake && !reducedMotion.matches);
         else if ('replay' in p) view.drawReplay(p.replay, p.roster, shake);
         else view.drawGame(p.game, p.events, p.roster, shake);
       }

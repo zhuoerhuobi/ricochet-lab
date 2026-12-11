@@ -4,13 +4,13 @@ import type { TankDto } from '@ricochet/shared';
 import { api } from '../lib/api';
 import { useResource } from '../lib/match-data';
 import { usePilot } from '../lib/pilot';
-import { Icon, Notice, PageHeading, useTask } from '../components/ui';
-import { dateLabel, LoadState, SectionTitle } from '../components/workbench-ui';
+import { Modal, Notice, useTask } from '../components/ui';
+import { dateLabel, LoadState } from '../components/workbench-ui';
 import {
   BackupDialog,
   ChallengePoster,
   Garage,
-  TankForm,
+  TankSwitcher,
   type GarageDialog,
 } from '../components/WorkshopGarage';
 import { WorkshopDesign } from '../components/WorkshopDesign';
@@ -21,23 +21,15 @@ function Versions({ tank, saved }: { tank: TankDto; saved: (s: string) => void }
   const { refresh } = usePilot(),
     task = useTask();
   return (
-    <section className="panel instrument">
-      <SectionTitle code="REVISION REGISTER" title="版本历史" />
-      <p className="muted">回滚会把目标版本的源码重新装备，保留完整的版本记录。</p>
+    <section>
       {versions.data ? (
         <ol className="version-list">
-          {versions.data.map(v => (
+          {versions.data.map((v) => (
             <li key={v.versionNo}>
               <strong>v{v.versionNo}</strong>
-              <div>
-                <b>{v.note || (v.versionNo === 1 ? '初始策略' : '战术更新')}</b>
-                <small>
-                  {dateLabel(v.createdAt)} · {v.size.toLocaleString()} B
-                </small>
-                <code title={v.sha256}>SHA-256 {v.sha256.slice(0, 12)}</code>
-              </div>
+              <small>{dateLabel(v.createdAt)}</small>
               {v.versionNo === tank.versionNo ? (
-                <span className="acid-badge">当前生效</span>
+                <span className="acid-badge">当前</span>
               ) : (
                 <button
                   className="secondary"
@@ -53,7 +45,7 @@ function Versions({ tank, saved }: { tank: TankDto; saved: (s: string) => void }
                     })
                   }
                 >
-                  回滚装备
+                  回滚
                 </button>
               )}
             </li>
@@ -66,15 +58,17 @@ function Versions({ tank, saved }: { tank: TankDto; saved: (s: string) => void }
     </section>
   );
 }
-const tabs = ['设计战术', '训练与复盘', '版本历史'] as const;
-type Tab = (typeof tabs)[number];
 export function WorkshopPage() {
   const { pilot, myTanks, selectedTank } = usePilot(),
     [params, setParams] = useSearchParams();
-  const tank = myTanks.find(t => t.id === selectedTank?.id) ?? myTanks[0],
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState(false),
+    [session, reset] = useState(0);
+  const tank = draft ? undefined : (myTanks.find((t) => t.id === selectedTank?.id) ?? myTanks[0]),
     review = params.get('review') ?? '';
-  const [tab, setTab] = useState<Tab>(review ? '训练与复盘' : '设计战术'),
+  const [step, setStep] = useState(1),
     [idea, setIdea] = useState('');
+  const [trainingId, setTrainingId] = useState(review);
   const [dialog, open] = useState<GarageDialog>(''),
     [restore, setRestore] = useState(''),
     [message, saved] = useState('');
@@ -94,86 +88,102 @@ export function WorkshopPage() {
     }
   }, [params, setParams]);
   useEffect(() => {
-    if (review) setTab('训练与复盘');
+    if (review) {
+      setTrainingId(review);
+      open('training');
+    }
   }, [review]);
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => saved(''), 3200);
+    return () => clearTimeout(timer);
+  }, [message]);
   function close() {
     open('');
     setRestore('');
+    if (review)
+      setParams(
+        (p) => {
+          p.delete('review');
+          return p;
+        },
+        { replace: true },
+      );
+  }
+  function switchDraft(blank: boolean) {
+    close();
+    setDraft(blank);
+    reset((n) => n + 1);
+    setIdea('');
+    setStep(1);
   }
   return (
-    <main className="page">
-      <PageHeading kicker="STRATEGY WORKSHOP  /  03" title="AI 战术工坊">
-        <span className="subtle-tag">QUICKJS · v2</span>
-      </PageHeading>
-      <div className="workshop-grid">
-        <Garage tank={tank} open={open} />
-        <div className="stack workbench">
-          <div className="work-tabs" aria-label="工坊功能">
-            {tabs.map((name, i) => (
-              <button key={name} onClick={() => setTab(name)} aria-pressed={tab === name}>
-                <code>0{i + 1}</code>
-                {name}
-              </button>
-            ))}
-          </div>
-          {message && (
-            <p className="success-line" role="status">
-              {message}
-            </p>
-          )}
-          {rules.error && <LoadState error={rules.error} retry={rules.reload} />}
-          {!tank && (
-            <section className="panel instrument onboarding">
-              <Icon name="workshop" size={30} />
-              <small className="eyebrow">FIRST LOADOUT</small>
-              <h2>创建你的第一台坦克</h2>
-              <p>选一套初始策略就能出发。试跑、装备和每次回滚，都会留在你的车库。</p>
-              <div className="actions">
-                <button className="primary" disabled={!pilot} onClick={() => open('create')}>
-                  创建坦克 <Icon name="arrow" size={16} />
-                </button>
-                <button className="quiet" onClick={() => open('backup')}>
-                  已有账号/车库？恢复档案
-                </button>
-              </div>
-            </section>
-          )}
-          {tank && (
-            <div hidden={tab !== '设计战术'}>
-              <WorkshopDesign
-                key={tank.id + '/' + tank.versionNo}
-                tank={tank}
-                rules={rules.data}
-                active={tab === '设计战术'}
-                idea={idea}
-                setIdea={setIdea}
-                saved={saved}
-              />
-            </div>
-          )}
-          {tab === '训练与复盘' && (tank || review) && (
-            <WorkshopTraining
-              key={pilot?.id}
-              tank={tank}
-              idea={idea}
-              matchId={review}
-              setMatch={id =>
-                setParams(p => {
-                  p.set('review', id);
-                  return p;
-                })
-              }
-            />
-          )}
-          {tab === '版本历史' && tank && <Versions tank={tank} saved={saved} />}
+    <main className="forge-shell">
+      <Garage busy={busy} tank={tank} open={open} fresh={() => switchDraft(true)} />
+      {rules.error && <LoadState error={rules.error} retry={rules.reload} />}
+      <WorkshopDesign
+        key={session}
+        tank={tank}
+        rules={rules.data}
+        step={step}
+        setStep={setStep}
+        setBusy={setBusy}
+        setIdea={setIdea}
+        active={!dialog}
+        onEquipped={() => {
+          setDraft(false);
+          saved('已上阵！');
+        }}
+      />
+      {message && (
+        <div className="copy-toast" role="status">
+          {message}
         </div>
-      </div>
-      {(dialog === 'create' || dialog === 'edit') && (
-        <TankForm tank={dialog === 'edit' ? tank : undefined} close={close} onSaved={saved} />
+      )}
+      {dialog === 'garage' && (
+        <TankSwitcher
+          tank={tank}
+          close={close}
+          fresh={() => switchDraft(true)}
+          switched={() => switchDraft(false)}
+        />
+      )}
+      {dialog === 'versions' && tank && (
+        <Modal title="版本历史" close={close}>
+          <Versions tank={tank} saved={saved} />
+        </Modal>
+      )}
+      {dialog === 'training' && (
+        <Modal title="训练与 AI 复盘" close={close}>
+          <WorkshopTraining
+            key={pilot?.id}
+            tank={tank}
+            idea={idea}
+            matchId={trainingId}
+            setMatch={(id) => {
+              setTrainingId(id);
+              setParams((p) => {
+                p.set('review', id);
+                return p;
+              });
+            }}
+            paste={() => {
+              close();
+              setStep(2);
+            }}
+          />
+        </Modal>
       )}
       {dialog === 'share' && tank && <ChallengePoster tank={tank} close={close} />}
       {dialog === 'backup' && (
-        <BackupDialog initial={restore} close={close} onRestored={() => saved('车手档案和车库已恢复。')} />
+        <BackupDialog
+          initial={restore}
+          close={close}
+          onRestored={() => {
+            switchDraft(false);
+            saved('已恢复车库');
+          }}
+        />
       )}
     </main>
   );

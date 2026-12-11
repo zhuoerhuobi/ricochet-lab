@@ -26,7 +26,7 @@ function ring(ctx: Ctx, x: number, y: number, r: number, color: string, width: n
   ctx.lineWidth = width;
   ctx.stroke();
 }
-function drawZone(c: Ctx, z: ZoneState, tick: number) {
+function drawZone(c: Ctx, z: ZoneState, tick: number, rotated: boolean) {
   const accent = z.level < 2 ? '#83e6d6' : '#ffd486',
     r = z.radius;
   const color = z.contested ? '#ff9a6e' : (TANK_COLORS[z.occupant ?? -1] ?? accent);
@@ -41,12 +41,15 @@ function drawZone(c: Ctx, z: ZoneState, tick: number) {
       c.rotate(TAU / 4);
       polygon(c, [-3, -r + 1, 3, -r + 1, 0, -r + 6], accent);
     }
+    c.save();
+    if (rotated) c.rotate(-Math.PI / 2);
     polygon(c, [0, -12, 11, -5, 11, 5, 0, 12, -11, 5, -11, -5], '#203634');
     const count = Math.min(3, Math.max(1, z.level));
     for (let i = 0; i < count; i++) {
       const y = (i - (count - 1) / 2) * 6;
       polygon(c, [-7, y + 2, 0, y - 3, 7, y + 2, 7, y + 5, 0, y, -7, y + 5], accent);
     }
+    c.restore();
   } else {
     polygon(c, [0, -6, 6, 0, 0, 6, -6, 0], accent);
   }
@@ -109,7 +112,16 @@ export class FieldRenderer {
   private treadLayer: { id: number; x: number; y: number; angle: number; tick: number }[] = [];
   private direct = new FieldFeed();
   private directGame?: GameState;
-  constructor(private canvas: HTMLCanvasElement) {
+  private rotated = false;
+  private fieldTransform(ctx: Ctx, dx = 0, dy = 0) {
+    const s = this.scale;
+    if (this.rotated) ctx.setTransform(0, s, -s, 0, this.ox + dx, this.oy + dy);
+    else ctx.setTransform(s, 0, 0, s, this.ox + dx, this.oy + dy);
+  }
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private fitPortrait = false,
+  ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
   }
   resize(width: number, height: number, dpr: number) {
@@ -152,14 +164,19 @@ export class FieldRenderer {
     if (this.dirty || map !== this.lastMap) {
       this.floor.width = w;
       this.floor.height = h;
-      this.scale = Math.min(w / (map.width + 2 * PAD), h / (map.height + 2 * PAD));
-      this.ox = (w - map.width * this.scale) / 2;
-      this.oy = (h - map.height * this.scale) / 2;
+      this.rotated =
+        this.fitPortrait && h > w && map.width > map.height && matchMedia('(orientation: portrait)').matches;
+      const width = this.rotated ? map.height : map.width;
+      const height = this.rotated ? map.width : map.height;
+      const pad = this.rotated ? 17 : this.fitPortrait ? 3 : PAD;
+      this.scale = Math.min(w / (width + 2 * pad), h / (height + 2 * pad));
+      this.ox = (w - width * this.scale) / 2 + (this.rotated ? width * this.scale : 0);
+      this.oy = (h - height * this.scale) / 2;
       const bg = this.floor.getContext('2d', { alpha: false })!;
-      bg.fillStyle = '#111a17';
+      bg.fillStyle = '#141d1a';
       bg.fillRect(0, 0, w, h);
-      bg.setTransform(this.scale, 0, 0, this.scale, this.ox, this.oy);
-      buildFloor(bg, map);
+      this.fieldTransform(bg);
+      buildFloor(bg, map, this.rotated);
       this.lastMap = map;
       this.dirty = false;
     }
@@ -190,12 +207,12 @@ export class FieldRenderer {
     const dx = Math.sin(tick * 2.7) * trauma,
       dy = Math.cos(tick * 2.1) * trauma * 0.7;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#111a17';
+    ctx.fillStyle = '#141d1a';
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(this.floor, dx, dy);
-    ctx.setTransform(this.scale, 0, 0, this.scale, this.ox + dx, this.oy + dy);
+    this.fieldTransform(ctx, dx, dy);
     this.tracks(tanks, tick);
-    for (const z of frame.zones) drawZone(ctx, z, tick);
+    for (const z of frame.zones) drawZone(ctx, z, tick, this.rotated);
     for (const p of frame.pickups) {
       ring(ctx, p.x, p.y, p.radius, '#edce8f', 1);
       const r = Math.min(6, p.radius);
@@ -278,8 +295,8 @@ export class FieldRenderer {
       }
       const width = Math.ceil(ctx.measureText(text).width) + size + 9 + (t.level > 1 ? size : 0);
       return {
-        x: (this.ox + dx) / dpr + t.x * s - width / 2,
-        y: (this.oy + dy) / dpr + (t.y - 16) * s - height,
+        x: (this.ox + dx) / dpr + (this.rotated ? -t.y : t.x) * s - width / 2,
+        y: (this.oy + dy) / dpr + ((this.rotated ? t.x : t.y) - 16) * s - height,
         text,
         width,
         person,

@@ -2,6 +2,16 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { messageOf } from '../lib/api';
 
 const paths = {
+  home: 'M3 11l9-8 9 8 M5 10v11h5v-7h4v7h5V10',
+  crosshair: 'M12 4a8 8 0 1 0 .1 0 M12 1v6m0 10v6M1 12h6m10 0h6',
+  gamepad: 'M7 7h10q3 0 4 6l1 4q0 4-4 2l-3-3H9l-3 3q-4 2-4-2l1-4q1-6 4-6z M5 11h6m-3-3v6m7-3h1m2 2h1',
+  code: 'm7 7-5 5 5 5m10-10 5 5-5 5m-4-14-3 18',
+  history: 'M3 4v6h6 M4 9a9 9 0 1 1 0 8 M12 7v6l4 2',
+  share: 'm9 8 7-4m-7 11 7 4 M8 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M18 2a2 2 0 1 0 .1 0m0 16a2 2 0 1 0 .1 0',
+  shield: 'm12 2 8 3v7q0 6-8 10-8-4-8-10V5z',
+  sword: 'm4 20 4-4m-4-3 7 7m-4-5L17 4l4-1-1 5L10 18',
+  chevronRight: 'm9 5 7 7-7 7',
+  swap: 'M3 8h16l-4-4m6 12H5l4 4',
   rooms: 'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z',
   workshop: 'M4 17l8-8m3-5a5 5 0 0 0-5 6l-7 7a2 2 0 0 0 3 3l7-7a5 5 0 0 0 6-7l-3 3-3-3 3-3z',
   lab: 'M8 3h8m-6 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3 M7 15h10',
@@ -45,7 +55,6 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 }
 export function Modal({
   title,
-  eyebrow,
   close,
   children,
 }: {
@@ -81,10 +90,7 @@ export function Modal({
       }}
     >
       <div className="modal-title">
-        <div>
-          {eyebrow && <small className="eyebrow">{eyebrow}</small>}
-          <h2 id={id}>{title}</h2>
-        </div>
+        <h2 id={id}>{title}</h2>
         <button className="icon-btn" onClick={close} aria-label="关闭">
           <Icon name="close" />
         </button>
@@ -127,24 +133,10 @@ export function Avatar({ src, name, size = 28 }: { src?: string | null; name: st
   );
 }
 export const modeName = (id: string) => (id === 'control-point-ffa' ? '标准据点赛' : id);
-export function PageHeading({
-  kicker,
-  title,
-  children,
-}: {
-  kicker: string;
-  title: string;
-  children?: ReactNode;
-}) {
+export function PageHeading({ title, children }: { kicker: string; title: string; children?: ReactNode }) {
   return (
     <div className="page-heading">
-      <div>
-        <div className="eyebrow">
-          <i />
-          {kicker}
-        </div>
-        <h1>{title}</h1>
-      </div>
+      <h1>{title}</h1>
       {children}
     </div>
   );

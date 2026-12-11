@@ -4,7 +4,7 @@ import type { ModeInfoDto } from '@ricochet/shared';
 import { api, messageOf } from '../lib/api';
 import { storage } from '../lib/storage';
 import { useLobbyRooms } from '../lib/hooks';
-import { Icon, Modal, Notice, PageHeading, modeName, useTask } from '../components/ui';
+import { Icon, Modal, Notice, useTask } from '../components/ui';
 
 function CreateRoomModal({ close }: { close: () => void }) {
   const [modes, setModes] = useState<ModeInfoDto[]>([]),
@@ -34,7 +34,7 @@ function CreateRoomModal({ close }: { close: () => void }) {
     };
   }, []);
   return (
-    <Modal title="创建房间" eyebrow="ROOM SETUP" close={close}>
+    <Modal title="创建房间" close={close}>
       <form
         onSubmit={e => {
           e.preventDefault();
@@ -61,7 +61,7 @@ function CreateRoomModal({ close }: { close: () => void }) {
             onChange={e => setName(e.target.value)}
           />
         </label>
-        <div className="form-pair">
+        {modes.length > 1 && (
           <label>
             比赛模式
             <select required value={mode} onChange={e => setMode(e.target.value)}>
@@ -72,39 +72,42 @@ function CreateRoomModal({ close }: { close: () => void }) {
               ))}
             </select>
           </label>
+        )}
+        <fieldset>
+          <legend>席位数</legend>
+          <div className="segmented">
+            {[2, 3, 4, 5, 6].map(n => (
+              <button type="button" key={n} aria-pressed={capacity === n} onClick={() => setCapacity(n)}>
+                {n}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <details className="room-options">
+          <summary>密码与种子（选填）</summary>
           <label>
-            席位数
-            <select value={capacity} onChange={e => setCapacity(Number(e.target.value))}>
-              {[2, 3, 4, 5, 6].map(n => (
-                <option key={n} value={n}>
-                  {n} 席
-                </option>
-              ))}
-            </select>
+            房间密码 <small>可选</small>
+            <input
+              type="password"
+              autoComplete="new-password"
+              placeholder="留空即为公开房间"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+            />
           </label>
-        </div>
-        <label>
-          房间密码 <small>可选</small>
-          <input
-            type="password"
-            autoComplete="new-password"
-            placeholder="留空即为公开房间"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-          />
-        </label>
-        <label>
-          地图种子 <small>可选</small>
-          <input
-            type="number"
-            min={0}
-            max={4294967295}
-            step={1}
-            placeholder="随机生成"
-            value={seed}
-            onChange={e => setSeed(e.target.value)}
-          />
-        </label>
+          <label>
+            地图种子 <small>可选</small>
+            <input
+              type="number"
+              min={0}
+              max={4294967295}
+              step={1}
+              placeholder="随机生成"
+              value={seed}
+              onChange={e => setSeed(e.target.value)}
+            />
+          </label>
+        </details>
         <Notice text={loadError || task.error} />
         <button className="primary" disabled={task.busy || !mode}>
           <Icon name="plus" />
@@ -128,13 +131,7 @@ export function RoomsPage() {
   const visible = rooms.filter(r => filter === 'all' || r.status === filter);
   return (
     <main className="page">
-      <PageHeading kicker="MULTIPLAYER  /  02" title="联机大厅">
-        <button className="primary" onClick={() => setCreate(true)}>
-          <Icon name="plus" />
-          创建房间
-        </button>
-      </PageHeading>
-      <section className="panel directory">
+      <section aria-label="联机房间">
         <div className="directory-bar">
           <div className="tabs">
             {[
@@ -147,14 +144,21 @@ export function RoomsPage() {
               </button>
             ))}
           </div>
-          <small className="eyebrow">
-            {state === 'online' ? 'LIVE' : 'SYNC'} / {String(visible.length).padStart(2, '0')}
-          </small>
+          <div className="row directory-tools">
+            <span className="room-count" title={state === 'online' ? '实时房间数' : '正在连接'}>
+              <i className="live-dot" />
+              {visible.length}
+            </span>
+            <button className={visible.length ? 'primary' : 'secondary'} onClick={() => setCreate(true)}>
+              <Icon name="plus" size={16} />
+              建房
+            </button>
+          </div>
         </div>
         {visible.length ? (
           <div className="room-list">
             {visible.map(r => (
-              <article key={r.id} className="room-card">
+              <article key={r.id} className="room-card" data-status={r.status}>
                 <div className="card-heading">
                   <span className={'room-status ' + r.status}>
                     <i />
@@ -167,7 +171,6 @@ export function RoomsPage() {
                   )}
                 </div>
                 <h2>{r.name}</h2>
-                <span className="subtle-tag">{modeName(r.modeId)}</span>
                 <div className="occupancy">
                   <div>
                     {Array.from({ length: r.capacity }, (_, i) => (
@@ -179,7 +182,7 @@ export function RoomsPage() {
                   </code>
                 </div>
                 <Link className="secondary" to={'/rooms/' + r.id}>
-                  进入房间 <Icon name="arrow" size={15} />
+                  {r.status === 'waiting' ? '加入' : '观战'} <Icon name="arrow" size={15} />
                 </Link>
               </article>
             ))}
@@ -187,9 +190,8 @@ export function RoomsPage() {
         ) : (
           <div className="empty">
             <Icon name="rooms" size={34} />
-            <h2>{state === 'online' ? '暂无符合条件的房间' : '正在同步房间'}</h2>
-            <p>创建一个房间，邀请好友或加入 AI 陪练。</p>
-            <button className="secondary" onClick={() => setCreate(true)}>
+            <h2>{state === 'online' ? '还没有房间' : '正在同步房间'}</h2>
+            <button className="primary" onClick={() => setCreate(true)}>
               创建房间
             </button>
           </div>

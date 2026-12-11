@@ -1,12 +1,33 @@
 import { Suspense, useEffect, useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { audio } from '../audio/sound';
 import { usePilot } from '../lib/pilot';
 import { usePreference } from '../lib/hooks';
 import { storage } from '../lib/storage';
 import { Avatar, Icon, Modal, Notice, useTask } from './ui';
 
+function GameNav({ mobile = false }: { mobile?: boolean }) {
+  return (
+    <nav className={mobile ? 'thumb-nav' : 'top-nav'} aria-label="主导航">
+      {(
+        [
+          ['/', 'home', '大厅'],
+          ['/rooms', 'gamepad', '联机'],
+          ['/workshop', 'code', '造 AI'],
+          ['/ranked', 'ranked', '排行'],
+        ] as const
+      ).map(([url, icon, label]) => (
+        <NavLink key={url} end={url === '/'} to={url}>
+          <Icon name={icon} size={20} />
+          {label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
 export function AppShell() {
+  const lobby = useLocation().pathname === '/';
   const { pilot, updatePilot, error, refresh } = usePilot(),
     muted = usePreference('audioMuted');
   const [edit, setEdit] = useState(false),
@@ -15,25 +36,17 @@ export function AppShell() {
   useEffect(() => audio.attach(), []);
   return (
     <>
-      <header className="mast">
+      <header className={'mast' + (lobby ? ' floating' : '')}>
         <div className="mast-inner">
-          <Link className="wordmark" to="/" aria-label="Ricochet Lab 大厅">
-            <span className="mark">↯</span> RICOCHET <em>LAB</em>
+          <Link className="wordmark" to="/" aria-label="折线竞技场大厅">
+            <span className="mark">↯</span> 折线<span className="brand-tail">竞技场</span>
           </Link>
-          <nav aria-label="主导航">
-            {[
-              ['/', '大厅'],
-              ['/rooms', '联机房'],
-              ['/workshop', 'AI 工坊'],
-              ['/lab', '实验室'],
-              ['/ranked', '天梯'],
-            ].map(([url, label]) => (
-              <NavLink key={url} end={url === '/'} to={url!}>
-                {label}
-              </NavLink>
-            ))}
-          </nav>
+          <GameNav />
           <div className="mast-tools">
+            <NavLink to="/lab" className="lab-link" aria-label="实验室">
+              <Icon name="lab" />
+              <span>实验</span>
+            </NavLink>
             <button
               className="icon-btn"
               title={muted ? '开启声音' : '静音'}
@@ -62,6 +75,7 @@ export function AppShell() {
           </div>
         </div>
       </header>
+      <GameNav mobile />
       {error && (
         <div className="shell-error">
           <Notice text={'车手连接失败 · ' + error} />
@@ -70,9 +84,17 @@ export function AppShell() {
           </button>
         </div>
       )}
-      <Suspense fallback={<main className="page muted" role="status">正在加载页面…</main>}><Outlet /></Suspense>
+      <Suspense
+        fallback={
+          <main className="page muted" role="status">
+            正在加载页面…
+          </main>
+        }
+      >
+        <Outlet />
+      </Suspense>
       {edit && (
-        <Modal title="车手档案" eyebrow="PILOT PROFILE" close={() => setEdit(false)}>
+        <Modal title="车手档案" close={() => setEdit(false)}>
           <form
             onSubmit={e => {
               e.preventDefault();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Replay } from '@ricochet/engine';
 import { BattleCanvas } from '../renderer/BattleCanvas';
 import { reasonLabel, slotLabel, TANK_COLORS, type Roster } from '../renderer/palette';
@@ -7,7 +7,7 @@ import { usePreference } from '../lib/hooks';
 import { storage } from '../lib/storage';
 import { leadIn, markers, timeLabel } from '../lib/timeline';
 import { Icon } from './ui';
-import { SectionTitle } from './workbench-ui';
+import { Chips } from './workbench-ui';
 
 const levels = ['', 'Ⅰ', 'Ⅱ', 'Ⅲ'];
 export function ReplayPlayer({
@@ -15,15 +15,13 @@ export function ReplayPlayer({
   roster = replay.record.bots,
   compact = false,
   active = true,
-  aside,
 }: {
   replay: Replay;
   roster?: Roster;
   compact?: boolean;
   active?: boolean;
-  aside?: ReactNode;
 }) {
-  const { hz, ticks, digest } = replay.record;
+  const { hz, ticks } = replay.record;
   const [tick, setTick] = useState(replay.game.tick),
     [playing, setPlaying] = useState(compact);
   const [speed, setSpeed] = useState(1),
@@ -42,7 +40,7 @@ export function ReplayPlayer({
       replay.seek(0);
       setTick(0);
     }
-    setPlaying(p => !p);
+    setPlaying((p) => !p);
   }, [replay, ticks]);
   useEffect(() => {
     if (!active) setPlaying(false);
@@ -110,21 +108,12 @@ export function ReplayPlayer({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [active, compact, replay, seek, toggle]);
+  const [tab, setTab] = useState('events');
   const stage = (
-    <section className="panel film">
-      <div className="viewport-title">
-        <div>
-          <small className="eyebrow">{compact ? 'VISUAL TRIAL' : 'REPLAY MONITOR'}</small>
-          <h2>{compact ? '试跑沙盘' : '战场回放'}</h2>
-        </div>
-        <span className="subtle-tag">{compact ? '静音预览' : 'SHA/DIGEST 已核验 · ' + digest}</span>
-      </div>
-      <div className="scope-meta">
-        <span>{roster.map(t => t.name).join(' / ')}</span>
-        <code>{hz} Hz</code>
-      </div>
-      <div className={compact ? 'film-field mini' : 'film-field'}>
+    <section className={compact ? 'film compact' : 'film'}>
+      <div className="film-field">
         <BattleCanvas
+          fitPortrait
           replay={replay}
           roster={roster}
           muted={silent || !playing}
@@ -132,14 +121,9 @@ export function ReplayPlayer({
         />
       </div>
       <div className="transport">
-        <div className="time-readout">
-          <code>
-            {timeLabel(tick, hz)} / {timeLabel(ticks, hz)}
-          </code>
-          <small>
-            帧 <output>{tick}</output> / {ticks}
-          </small>
-        </div>
+        <button className="icon-btn" onClick={toggle} aria-label={playing ? '暂停' : '播放'}>
+          {playing ? 'Ⅱ' : '▶'}
+        </button>
         <div className="scrub-track">
           <input
             type="range"
@@ -148,7 +132,7 @@ export function ReplayPlayer({
             max={ticks}
             step={1}
             value={tick}
-            onChange={e => seek(Number(e.target.value))}
+            onChange={(e) => seek(Number(e.target.value))}
             aria-valuetext={timeLabel(tick, hz) + '，第 ' + tick + ' 帧'}
           />
           {!compact && (
@@ -160,9 +144,6 @@ export function ReplayPlayer({
           )}
         </div>
         <div className="actions">
-          <button className="primary" onClick={toggle} aria-label={playing ? '暂停' : '播放'}>
-            {playing ? 'Ⅱ 暂停' : '▶ 播放'}
-          </button>
           {!compact && (
             <>
               <button
@@ -181,14 +162,13 @@ export function ReplayPlayer({
               >
                 →
               </button>
-              <button className="quiet" onClick={() => seek(0)}>
+              <button className="icon-btn" aria-label="重置" onClick={() => seek(0)}>
                 <Icon name="reset" size={14} />
-                重置
               </button>
             </>
           )}
           <div className="tabs speeds" aria-label="播放速度">
-            {(compact ? [1, 2, 4] : [0.25, 0.5, 1, 2, 4]).map(s => (
+            {[1, 2, 4].map((s) => (
               <button key={s} aria-pressed={speed === s} onClick={() => setSpeed(s)}>
                 {s}×
               </button>
@@ -208,13 +188,8 @@ export function ReplayPlayer({
             </button>
           )}
         </div>
+        <code className="clock-readout">{timeLabel(tick, hz)}</code>
       </div>
-      {!compact && (
-        <div className="plate-foot">
-          <span>空格 播放 / 暂停　← → 单帧</span>
-          <span>SEED {replay.record.seed}</span>
-        </div>
-      )}
     </section>
   );
   if (compact) return stage;
@@ -223,67 +198,52 @@ export function ReplayPlayer({
       <div className="theater-grid">
         {stage}
         <aside className="panel instrument event-log">
-          <SectionTitle
-            code="EVENT LOG"
-            title="关键事件"
-            aside={<code>{String(events.length).padStart(2, '0')}</code>}
+          <Chips
+            choices={[
+              ['events', '关键瞬间'],
+              ['stats', '本局数据'],
+            ]}
+            value={tab}
+            choose={setTab}
           />
-          <p className="muted small">选择事件，从发生前 1.5 秒看起。</p>
-          <ol>
-            {events.map((e, i) => (
-              <li key={i}>
-                <button onClick={() => seek(leadIn(e.tick))}>
-                  <i className={'mark-' + e.type} />
-                  <code>{timeLabel(e.tick, hz)}</code>
-                  <span>
-                    {e.type === 'hit'
-                      ? slotLabel(e.owner) + ' → ' + slotLabel(e.target) + ' · ' + reasonLabel(e.reason)
-                      : e.type === 'upgrade'
-                        ? slotLabel(e.target) + ' 升至 ' + (levels[e.level] ?? e.level) + ' 级'
-                        : '据点转移 · ' + (levels[e.level] ?? e.level) + ' 级'}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          {!events.length && <p className="muted">本局没有击毁、升级或据点变更。</p>}
-          {aside}
+          {tab === 'events' ? (
+            <>
+              <ol>
+                {events.map((e, i) => (
+                  <li key={i}>
+                    <button onClick={() => seek(leadIn(e.tick))}>
+                      <i className={'mark-' + e.type} />
+                      <code>{timeLabel(e.tick, hz)}</code>
+                      <span>
+                        {e.type === 'hit'
+                          ? slotLabel(e.owner) + ' → ' + slotLabel(e.target) + ' · ' + reasonLabel(e.reason)
+                          : e.type === 'upgrade'
+                            ? slotLabel(e.target) + ' 升至 ' + (levels[e.level] ?? e.level) + ' 级'
+                            : '据点转移 · ' + (levels[e.level] ?? e.level) + ' 级'}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              {!events.length && <p className="muted">本局没有击毁、升级或据点变更。</p>}
+            </>
+          ) : (
+            replay.game.tanks.map((t) => (
+              <div className="telemetry" key={t.id}>
+                <strong>
+                  <i className="seat-dot" style={{ background: TANK_COLORS[t.id] }} /> {roster[t.id]?.name}
+                </strong>
+                <small>
+                  Lv.{t.level} · {t.alive ? '存活' : '已出局'}
+                </small>
+                <span>
+                  击毁 {t.stats.kills}　射击 {t.stats.shots}　反弹 {t.stats.bounces}　升级 {t.stats.upgrades}
+                </span>
+              </div>
+            ))
+          )}
         </aside>
       </div>
-      <section className="panel instrument">
-        <SectionTitle code="FRAME TELEMETRY" title="逐帧遥测" aside={<code>FRAME {tick}</code>} />
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                {['座次 / 坦克', '等级', '状态', '击毁', '射击', '反弹', '自伤', '升级', '移动距离'].map(
-                  h => (
-                    <th key={h}>{h}</th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {replay.game.tanks.map(t => (
-                <tr key={t.id}>
-                  <th scope="row">
-                    <i className="seat-dot" style={{ background: TANK_COLORS[t.id] }} />
-                    {slotLabel(t.id)} · {roster[t.id]?.name}
-                  </th>
-                  <td>{levels[t.level] ?? t.level}</td>
-                  <td>{t.alive ? '存活' : '已出局'}</td>
-                  <td>{t.stats.kills}</td>
-                  <td>{t.stats.shots}</td>
-                  <td>{t.stats.bounces}</td>
-                  <td>{t.stats.selfHits}</td>
-                  <td>{t.stats.upgrades}</td>
-                  <td>{t.stats.distance.toFixed(1)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
     </>
   );
 }

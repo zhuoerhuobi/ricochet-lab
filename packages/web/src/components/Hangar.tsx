@@ -5,8 +5,8 @@ import type { RoomDetailDto } from '@ricochet/shared';
 import { api } from '../lib/api';
 import { usePilot } from '../lib/pilot';
 import { storage, type RoomKeys } from '../lib/storage';
-import { slotLabel, TANK_COLORS } from '../renderer/palette';
-import { Avatar, Icon, Modal, modeName, Notice, PageHeading, useTask } from './ui';
+import { TANK_COLORS } from '../renderer/palette';
+import { Avatar, Icon, Modal, Notice, useTask } from './ui';
 
 function Invite({ close }: { close: () => void }) {
   const address = useRef<HTMLInputElement>(null);
@@ -20,11 +20,17 @@ function Invite({ close }: { close: () => void }) {
     return qr.createDataURL(5, 18);
   }, [url]);
   return (
-    <Modal title="邀请入场" eyebrow="ROOM INVITATION" close={close}>
+    <Modal title="邀请入场" close={close}>
       <div className="invite">
         <img src={image} alt="房间邀请二维码" />
         <p>扫描二维码或打开链接，加入当前房间。</p>
-        <input ref={address} aria-label="房间邀请链接" readOnly value={url} onFocus={e => e.target.select()} />
+        <input
+          ref={address}
+          aria-label="房间邀请链接"
+          readOnly
+          value={url}
+          onFocus={e => e.target.select()}
+        />
         <button
           className="secondary"
           onClick={() =>
@@ -63,7 +69,7 @@ export function Hangar({
     task = useTask(),
     tool = useTask(),
     navigate = useNavigate();
-  const [modal, setModal] = useState<'' | 'invite' | 'ai' | 'own' | 'close'>(''),
+  const [modal, setModal] = useState<'' | 'seat' | 'invite' | 'ai' | 'own' | 'close'>(''),
     [auth, setAuth] = useState(password),
     [group, setGroup] = useState('practice');
   const mine = room.seats.find(s => s.id === keys.seatId),
@@ -100,149 +106,162 @@ export function Hangar({
         : allTanks.filter(t => !t.isBuiltin);
   return (
     <main className="page hangar">
-      <Link className="backlink" to="/rooms">
-        ← 联机大厅
-      </Link>
-      <PageHeading kicker="ROOM HANGAR" title={room.name}>
+      <header className="hangar-title">
+        <Link className="icon-btn" to="/rooms" aria-label="返回联机大厅">
+          ←
+        </Link>
+        <h1>{room.name}</h1>
+        {room.locked && <Icon name="lock" size={16} />}
         <button className="secondary" onClick={() => setModal('invite')}>
-          <Icon name="copy" />
-          邀请 / 二维码
+          <Icon name="share" />
+          邀请
         </button>
-      </PageHeading>
-      <section className="panel hangar-body">
-        <div className="card-heading">
-          <div className="row">
-            <span className="subtle-tag">{modeName(room.modeId)}</span>
-            <span className="room-status waiting">
-              <i />
-              {room.status === 'failed' ? '对局中断' : '待开战'}
-            </span>
-            {room.locked && <Icon name="lock" size={14} />}
-          </div>
-          <code>
-            {room.occupied} / {room.capacity} 席
-          </code>
-        </div>
+        {isHost && (
+          <button className="icon-btn" aria-label="关闭房间" onClick={() => setModal('close')}>
+            <Icon name="close" />
+          </button>
+        )}
+      </header>
+      <section>
         <div className="seats">
           {Array.from({ length: room.capacity }, (_, i) => {
             const s = room.seats[i];
+            if (!s)
+              return (
+                <button
+                  key={'vacant' + i}
+                  className="seat vacant"
+                  disabled={!waiting || task.busy || (!!mine && !isHost)}
+                  onClick={() => setModal(mine && isHost ? 'ai' : 'seat')}
+                >
+                  <Icon name="plus" />
+                  加入此席
+                </button>
+              );
             return (
-              <div key={s?.id ?? 'empty' + i} className={'seat' + (s ? '' : ' vacant')}>
-                <b className="seat-letter" style={{ color: TANK_COLORS[i] }}>
-                  {slotLabel(i)}
-                </b>
-                {s ? (
-                  <>
-                    <Avatar src={s.avatar} name={s.name} size={36} />
-                    <div>
-                      <strong>{s.name}</strong>
-                      <small>
-                        {s.kind === 'human' ? '车手驾驶' : 'AI 策略'}
-                        {s.id === keys.seatId ? ' · 你' : ''}
-                      </small>
-                    </div>
-                    {isHost && waiting && (
-                      <button
-                        className="icon-btn"
-                        title="移除席位"
-                        aria-label={'移除 ' + s.name}
-                        disabled={task.busy}
-                        onClick={() => void task.run(() => leave(s.id, false))}
-                      >
-                        <Icon name="close" size={14} />
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <span>空闲席位</span>
+              <div key={s.id} className="seat" style={{ borderLeft: '4px solid ' + TANK_COLORS[i] }}>
+                <Avatar src={s.avatar} name={s.name} size={36} />
+                <div>
+                  <strong>{s.name}</strong>
+                  <small>
+                    {s.kind === 'human' ? '玩家' : 'AI'}
+                    {s.id === keys.seatId ? ' · 你' : ''}
+                  </small>
+                </div>
+                {isHost && waiting && (
+                  <button
+                    className="icon-btn"
+                    title="移除席位"
+                    aria-label={'移除 ' + s.name}
+                    disabled={task.busy}
+                    onClick={() => void task.run(() => leave(s.id, false))}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
                 )}
               </div>
             );
           })}
         </div>
-        {waiting && (
-          <div className="actions">
-            {!mine ? (
-              <>
-                <button
-                  className="primary"
-                  disabled={full || task.busy || !pilot}
-                  onClick={() => void task.run(() => enter('human'))}
-                >
-                  入座驾驶
-                </button>
-                <button
-                  className="secondary"
-                  disabled={full || task.busy || !myTanks.length}
-                  onClick={() => setModal('own')}
-                >
-                  派我的坦克
-                </button>
-                <button
-                  className="quiet"
-                  disabled={task.busy || !!keys.spectator}
-                  onClick={() => void task.run(() => enter('spectator'))}
-                >
-                  {keys.spectator ? '已旁观' : '旁观'}
-                </button>
-              </>
-            ) : (
-              <button
-                className="secondary"
-                disabled={task.busy}
-                onClick={() => void task.run(() => leave(mine.id, true))}
-              >
-                离开席位
-              </button>
-            )}
-          </div>
-        )}
-        {isHost && (
-          <div className="host-bar">
-            <span className="eyebrow">HOST CONTROL</span>
+        <div className="hangar-actions">
+          {waiting && (
             <div className="actions">
-              {waiting ? (
+              {!mine ? (
                 <>
                   <button
-                    className="primary"
-                    disabled={room.occupied < 2 || task.busy}
-                    onClick={() => void task.run(() => api.roomAction(room.id, 'start', keys.host!))}
+                    className={isHost ? 'secondary' : 'primary'}
+                    disabled={full || task.busy || !pilot}
+                    onClick={() => void task.run(() => enter('human'))}
                   >
-                    开始对战 <Icon name="arrow" />
+                    入座驾驶
                   </button>
-                  <button className="secondary" disabled={full || task.busy} onClick={() => setModal('ai')}>
-                    <Icon name="plus" />
-                    加入 AI
+                  {myTanks.length > 0 && (
+                    <button
+                      className="secondary"
+                      disabled={full || task.busy}
+                      onClick={() => setModal('own')}
+                    >
+                      派我的 AI
+                    </button>
+                  )}
+                  <button
+                    className="quiet"
+                    disabled={task.busy || !!keys.spectator}
+                    onClick={() => void task.run(() => enter('spectator'))}
+                  >
+                    {keys.spectator ? '已旁观' : '旁观'}
                   </button>
                 </>
               ) : (
                 <button
-                  className="primary"
+                  className="secondary"
                   disabled={task.busy}
-                  onClick={() => void task.run(() => api.roomAction(room.id, 'rematch', keys.host!))}
+                  onClick={() => void task.run(() => leave(mine.id, true))}
                 >
-                  重开机库
+                  离开席位
                 </button>
               )}
-              <button className="quiet" onClick={() => setModal('close')}>
-                关闭房间
-              </button>
             </div>
-          </div>
-        )}
-        <Notice text={task.error} />
-        <div className="plate-foot">
-          <span>{isHost ? '房主控制台' : mine ? '席位已保留' : '旁观控制台'}</span>
-          <span>SEED {room.seed}</span>
+          )}
+          {isHost && (
+            <div>
+              <div className="actions">
+                {waiting ? (
+                  <>
+                    <button
+                      className="primary"
+                      disabled={room.occupied < 2 || task.busy}
+                      onClick={() => void task.run(() => api.roomAction(room.id, 'start', keys.host!))}
+                    >
+                      <Icon name="bolt" />
+                      {room.occupied < 2 ? '至少需 2 席' : '开始对战'}
+                    </button>
+                    <button className="secondary" disabled={full || task.busy} onClick={() => setModal('ai')}>
+                      <Icon name="plus" />加 AI
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="primary"
+                    disabled={task.busy}
+                    onClick={() => void task.run(() => api.roomAction(room.id, 'rematch', keys.host!))}
+                  >
+                    重开机库
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          <Notice text={task.error} />
         </div>
       </section>
+      {modal === 'seat' && (
+        <Modal title="加入此席" close={() => setModal('')}>
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={task.busy || full || !pilot}
+              onClick={() => void task.run(() => enter('human'))}
+            >
+              入座驾驶
+            </button>
+            {!!myTanks.length && (
+              <button className="secondary" onClick={() => setModal('own')}>
+                派我的 AI
+              </button>
+            )}
+            {isHost && (
+              <button className="secondary" onClick={() => setModal('ai')}>
+                加 AI
+              </button>
+            )}
+          </div>
+          <Notice text={task.error} />
+        </Modal>
+      )}
       {modal === 'invite' && <Invite close={() => setModal('')} />}
       {(modal === 'ai' || modal === 'own') && (
-        <Modal
-          title={modal === 'ai' ? '加入 AI' : '派我的坦克'}
-          eyebrow="SELECT DRIVER"
-          close={() => setModal('')}
-        >
+        <Modal title={modal === 'ai' ? '加入 AI' : '派我的 AI'} close={() => setModal('')}>
           {modal === 'ai' ? (
             <div className="segmented">
               {[
@@ -293,7 +312,7 @@ export function Hangar({
         </Modal>
       )}
       {modal === 'close' && (
-        <Modal title="关闭这个房间？" eyebrow="ROOM CONTROL" close={() => setModal('')}>
+        <Modal title="关闭这个房间？" close={() => setModal('')}>
           <p className="muted">所有席位将释放，邀请链接随即失效。</p>
           <button
             className="secondary"

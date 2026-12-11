@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { GameOutcome, MatchReportV2, RoomDetailDto } from '@ricochet/shared';
 import { audio } from '../audio/sound';
 import { useKeyboardControls } from '../controls/useKeyboardControls';
@@ -8,8 +8,8 @@ import { api, messageOf } from '../lib/api';
 import { useHud, usePreference, type useRoomStream } from '../lib/hooks';
 import { storage, type RoomKeys } from '../lib/storage';
 import { BattleCanvas } from '../renderer/BattleCanvas';
-import { clockLabel, controlZoneStatus, reasonLabel, slotLabel, TANK_COLORS } from '../renderer/palette';
-import { Icon, modeName, Modal, Notice, useTask } from './ui';
+import { clockLabel, gridAddress, reasonLabel, slotLabel, TANK_COLORS } from '../renderer/palette';
+import { Icon, Modal, Notice, useTask } from './ui';
 
 function Settings({ close }: { close: () => void }) {
   const muted = usePreference('audioMuted'),
@@ -17,7 +17,7 @@ function Settings({ close }: { close: () => void }) {
     shake = usePreference('screenShake'),
     mode = usePreference('touchControlMode');
   return (
-    <Modal title="战斗设置" eyebrow="BATTLE SETTINGS" close={close}>
+    <Modal title="战斗设置" close={close}>
       <div className="settings">
         {(
           [
@@ -57,12 +57,15 @@ function Result({
   keys,
   matchId,
   outcome,
+  hz,
 }: {
   room: RoomDetailDto;
   keys: RoomKeys;
   matchId: string;
   outcome: GameOutcome;
+  hz: number;
 }) {
+  const navigate = useNavigate();
   const [report, setReport] = useState<MatchReportV2 | null>(null),
     [error, setError] = useState(''),
     task = useTask();
@@ -85,56 +88,25 @@ function Result({
   const round = report?.rounds[0],
     name = (i: number) => report?.bots[i]?.name ?? room.seats[i]?.name ?? slotLabel(i);
   return (
-    <div className="result-wrap">
-      <section className="result panel" aria-label="对局结果">
-        <span className="eyebrow">
-          <i /> AFTER ACTION REPORT
-        </span>
-        <h1>{outcome.winner === null ? '平局' : name(outcome.winner) + ' 获胜'}</h1>
-        <p>
-          {reasonLabel(outcome.reason)} · 第 {outcome.tick} 帧
-        </p>
+    <Modal
+      title={outcome.winner === null ? '平局' : name(outcome.winner) + ' 获胜'}
+      close={() => navigate('/rooms')}
+    >
+      <section className="battle-result">
+        <small className="subtle-tag">
+          {reasonLabel(outcome.reason)} · {(outcome.tick / hz).toFixed(1)}s
+        </small>
         {round ? (
-          <>
-            <div className="score-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>出战席位</th>
-                    <th>击毁</th>
-                    <th>开火</th>
-                    <th>反弹</th>
-                    <th>升级</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {round.stats.map((s, i) => (
-                    <tr key={i}>
-                      <th>
-                        <i style={{ background: TANK_COLORS[i] }} />
-                        {name(i)}
-                      </th>
-                      <td>{s.kills}</td>
-                      <td>{s.shots}</td>
-                      <td>{s.bounces}</td>
-                      <td>{s.upgrades}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="eliminations">
-              {round.eliminations.length ? (
-                round.eliminations.map(e => (
-                  <small key={e.tick + '-' + e.target}>
-                    {(e.tick / 60).toFixed(1)}s · {name(e.owner)} → {name(e.target)} · {reasonLabel(e.reason)}
-                  </small>
-                ))
-              ) : (
-                <small>无坦克出局</small>
-              )}
-            </div>
-          </>
+          <ul className="score-rows">
+            {round.stats.map((s, i) => (
+              <li key={i}>
+                <i style={{ background: TANK_COLORS[i] }} />
+                <strong>{name(i)}</strong>
+                <small>击毁 {s.kills}</small>
+                <small>升级 {s.upgrades}</small>
+              </li>
+            ))}
+          </ul>
         ) : (
           <p className="muted">{error || '正在读取战报…'}</p>
         )}
@@ -149,18 +121,18 @@ function Result({
             </button>
           )}
           <Link className="secondary" to={'/replay/' + matchId}>
-            逐帧回放
+            回放
           </Link>
           <Link className="secondary" to={'/workshop?review=' + matchId}>
-            工坊复盘
+            AI 复盘
           </Link>
           <Link className="quiet" to="/">
-            返回大厅
+            大厅
           </Link>
         </div>
         <Notice text={task.error} />
       </section>
-    </div>
+    </Modal>
   );
 }
 export function LiveBattle({
@@ -203,64 +175,59 @@ export function LiveBattle({
     !settings,
   );
   const occupied = frame?.bullets.filter(b => b.owner === tank?.id).length ?? 0;
+  const ammoMax = tank?.maxShots ?? 0,
+    ammoReady = Math.max(0, ammoMax - occupied);
+  const zone = frame?.zones.find(z => z.kind === 'control_point') ?? frame?.zones[0];
   return (
     <main className="battle-live" ref={container}>
-      <div className="battle-bar">
-        <Link className="quiet" to="/rooms">
-          ← 返回
+      <header className="combat-hud">
+        <Link className="icon-btn" to="/rooms" aria-label="返回联机大厅">
+          ←
         </Link>
-        <h1>{room.name}</h1>
-        <span className="subtle-tag">{modeName(room.modeId)}</span>
-        <div className="battle-tools">
+        <div className="combat-readout">
+          <b>{clockLabel(frame?.tick ?? done?.outcome.tick ?? 0, feed.rules.tickLimit, feed.rules.hz)}</b>
+          {seat?.kind === 'human' && tank && (
+            <span className="ammo-pips" role="img" aria-label={`弹药 ${ammoReady}/${ammoMax}`}>
+              {Array.from({ length: ammoMax }, (_, i) => (
+                <i key={i} data-ready={i < ammoReady} />
+              ))}
+            </span>
+          )}
+          {zone && feed.map && (
+            <span className="zone-pill" title={zone.contested ? '争夺中' : '据点'}>
+              <Icon name="flag" size={13} />
+              {gridAddress(zone.cell, feed.map.cols)}
+              <progress
+                max={zone.targetTicks}
+                value={zone.heldTicks}
+                style={{ accentColor: zone.contested ? '#ffaa60' : TANK_COLORS[zone.occupant ?? -1] }}
+              />
+            </span>
+          )}
+          {state !== 'online' && <small>{state === 'reconnecting' ? '重连中' : '连接中'}</small>}
+        </div>
+        <div className="hud-tools">
           <button className="icon-btn" aria-label="战斗设置" onClick={() => setSettings(true)}>
             <Icon name="settings" />
           </button>
-          <button className="icon-btn" onClick={fullscreen} title="全屏 (F)" aria-label="全屏">
+          <button className="icon-btn fullscreen" aria-label="全屏" onClick={fullscreen}>
             <Icon name="expand" />
           </button>
         </div>
-      </div>
-      <div className="battle-hud">
-        <b>
-          <Icon name="clock" size={15} />
-          {clockLabel(frame?.tick ?? done?.outcome.tick ?? 0, feed.rules.tickLimit, feed.rules.hz)}
-        </b>
-        <span>
-          {seat ? slotLabel(seat.side) + ' · ' + seat.name : '旁观席'}{' '}
-          {tank ? ' · 弹药 ' + Math.max(0, tank.maxShots - occupied) + '/' + tank.maxShots : ''}
-        </span>
-        <span>
-          <Icon name="flag" size={14} />
-          {feed.map && frame
-            ? controlZoneStatus(frame.zones, feed.map.cols, room.seats, !!frame.outcome)
-            : '—'}
-        </span>
-        <small className="eyebrow">
-          {state === 'online' ? 'LIVE' : state === 'reconnecting' ? '重连中' : '连接中'}
-        </small>
-      </div>
+      </header>
       <div className="battle-stage">
-        <BattleCanvas feed={feed} />
+        <BattleCanvas feed={feed} fitPortrait />
         {!frame && !done && <div className="field-message">正在同步战场…</div>}
+        <p className="combat-help">{driving ? 'WASD 移动 · Space 开火 · F 全屏' : '观战中'}</p>
       </div>
-      <div className="control-rack">
-        <p className="key-help">
-          {seat?.kind === 'human' ? (
-            <>
-              <kbd>W A S D</kbd> / <kbd>↑ ↓ ← →</kbd> 驾驶　 <kbd>Space</kbd> 开火　
-            </>
-          ) : (
-            <>
-              <Icon name="eye" size={14} /> 观战中　
-            </>
-          )}
-          <kbd>F</kbd> 全屏
-        </p>
-        {driving && !settings && <TouchControls mode={mode} onChange={touch} />}
-      </div>
+      {driving && !settings && (
+        <TouchControls mode={mode} ammoReady={ammoReady} ammoMax={ammoMax} onChange={touch} />
+      )}
       <Notice text={fsError || stream.error} />
       {settings && <Settings close={() => setSettings(false)} />}
-      {done && <Result room={room} keys={keys} matchId={done.matchId} outcome={done.outcome} />}
+      {done && (
+        <Result room={room} keys={keys} matchId={done.matchId} outcome={done.outcome} hz={feed.rules.hz} />
+      )}
     </main>
   );
 }

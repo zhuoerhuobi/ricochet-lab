@@ -4,17 +4,6 @@ import { copyText, posterPng, qrPoster } from '../lib/qr';
 import { statusLabel } from '../lib/match-data';
 import { Icon, Modal, Notice, useTask } from './ui';
 
-export function SectionTitle({ code, title, aside }: { code: string; title: string; aside?: ReactNode }) {
-  return (
-    <header className="instrument-title">
-      <div>
-        <small className="eyebrow">{code}</small>
-        <h2>{title}</h2>
-      </div>
-      {aside}
-    </header>
-  );
-}
 export function LoadState({ error, retry }: { error?: string; retry?: () => void }) {
   return error ? (
     <div className="actions">
@@ -46,10 +35,19 @@ export function useCopy() {
     const timer = window.setTimeout(() => setMessage(''), 2200);
     return () => clearTimeout(timer);
   }, [message]);
-  async function copy(value: string) {
-    if (await copyText(value)) setMessage('已复制到剪贴板');
-    else {
+  const afterManual = useRef<(() => void) | undefined>(undefined);
+  function finishManual() {
+    setManual('');
+    afterManual.current?.();
+    afterManual.current = undefined;
+  }
+  async function copy(value: string, notice = '已复制到剪贴板', done?: () => void) {
+    if (await copyText(value)) {
+      setMessage(notice);
+      done?.();
+    } else {
       setMessage('');
+      afterManual.current = done;
       setManual(value);
     }
   }
@@ -61,7 +59,7 @@ export function useCopy() {
         </div>
       )}
       {manual && (
-        <Modal eyebrow="CLIPBOARD" title="手动复制" close={() => setManual('')}>
+        <Modal title="手动复制" close={finishManual}>
           <p className="muted">浏览器未开放剪贴板。内容已选中，可长按复制或按 Ctrl / ⌘ + C。</p>
           <textarea
             ref={ref}
@@ -70,9 +68,9 @@ export function useCopy() {
             readOnly
             value={manual}
             rows={7}
-            onFocus={e => e.target.select()}
+            onFocus={(e) => e.target.select()}
           />
-          <button className="secondary" onClick={() => setManual('')}>
+          <button className="secondary" onClick={finishManual}>
             完成
           </button>
         </Modal>
@@ -101,7 +99,7 @@ export function Poster({
         aria-label={privateCard ? '私人恢复链接' : '挑战链接'}
         readOnly
         value={url}
-        onFocus={e => e.target.select()}
+        onFocus={(e) => e.target.select()}
       />
       <div className="actions">
         <button className="secondary" onClick={() => void copy(url)}>
@@ -133,30 +131,44 @@ export function Poster({
     </div>
   );
 }
-export const difficultyNames = { easy: '简单', medium: '中等', hard: '困难' } as const;
-export function TankGroups({ tanks }: { tanks: TankDto[] }) {
+export const opponents = [
+  ['practice-easy', '简单'],
+  ['practice-medium', '中等'],
+  ['practice-hard', '困难'],
+  ['gpt-astra', '旗舰'],
+] as const;
+export function Chips<T extends string | number>({
+  choices,
+  value,
+  choose,
+  disabled,
+}: {
+  choices: ReadonlyArray<readonly [T, string]>;
+  value: T;
+  choose: (v: T) => void;
+  disabled?: boolean;
+}) {
   return (
-    <>
-      {tankGroups(tanks).map(
-        ([name, group]) =>
-          group.length > 0 && (
-            <optgroup key={name} label={name}>
-              {group.map(t => (
-                <option value={t.id} key={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </optgroup>
-          ),
-      )}
-    </>
+    <div className="chips">
+      {choices.map(([id, label]) => (
+        <button
+          type="button"
+          key={id}
+          disabled={disabled}
+          aria-pressed={id === value}
+          onClick={() => choose(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }
 export function tankGroups(tanks: TankDto[]): [string, TankDto[]][] {
   return [
-    ['旗舰模型', tanks.filter(t => t.isBuiltin && !t.difficulty)],
-    ['内置陪练', tanks.filter(t => t.isBuiltin && t.difficulty)],
-    ['我的与社区坦克', tanks.filter(t => !t.isBuiltin)],
+    ['旗舰模型', tanks.filter((t) => t.isBuiltin && !t.difficulty)],
+    ['内置陪练', tanks.filter((t) => t.isBuiltin && t.difficulty)],
+    ['我的与社区坦克', tanks.filter((t) => !t.isBuiltin)],
   ];
 }
 export function Progress({ job }: { job: MatchSummaryDto }) {

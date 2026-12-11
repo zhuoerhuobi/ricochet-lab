@@ -1,182 +1,152 @@
 import { useState } from 'react';
-import type { CreateTank, TankDto } from '@ricochet/shared';
-import { api, messageOf } from '../lib/api';
+import type { TankDto } from '@ricochet/shared';
+import { api } from '../lib/api';
 import { usePilot } from '../lib/pilot';
 import { challengeUrl, recoveryToken, recoveryUrl } from '../lib/qr';
-import { TankPreviewCanvas } from '../renderer/TankPreviewCanvas';
 import { Avatar, Icon, Modal, Notice, useTask } from './ui';
-import { difficultyNames, Poster, SectionTitle } from './workbench-ui';
+import { Poster } from './workbench-ui';
 
-export type GarageDialog = '' | 'create' | 'edit' | 'share' | 'backup';
-export function Garage({ tank, open }: { tank?: TankDto; open: (m: GarageDialog) => void }) {
-  const { pilot, myTanks, selectTank } = usePilot(),
-    task = useTask();
-  return (
-    <aside className="panel garage instrument">
-      <SectionTitle
-        code="PILOT GARAGE"
-        title="我的车库"
-        aside={<code>{String(myTanks.length).padStart(2, '0')} 辆</code>}
-      />
-      <div className="garage-blueprint blueprint">
-        <span className="draft-cross">+</span>
-        <TankPreviewCanvas
-          color={Math.max(
-            0,
-            myTanks.findIndex(t => t.id === tank?.id),
-          )}
-          label={tank?.name ?? '车库坦克示意'}
-        />
-        <code>TOP VIEW / {tank ? 'ACTIVE' : 'STANDBY'}</code>
-      </div>
-      {tank ? (
-        <>
-          <div className="garage-name">
-            <Avatar src={tank.avatar} name={tank.name} size={36} />
-            <div>
-              <h3>{tank.name}</h3>
-              <span className="strategy-tag" title={tank.strategySha256 ?? ''}>
-                v{tank.versionNo} · SHA {tank.strategySha256?.slice(0, 10)}
-              </span>
-            </div>
-          </div>
-          <label className="form-field">
-            切换车库坦克
-            <select
-              value={tank.id}
-              disabled={task.busy}
-              onChange={e => void task.run(() => selectTank(e.target.value))}
-            >
-              {myTanks.map(t => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="actions">
-            <button className="secondary" onClick={() => open('edit')}>
-              编辑名称 / 头像
-            </button>
-            <button className="quiet" onClick={() => open('create')}>
-              ＋ 新建坦克
-            </button>
-          </div>
-          <button className="garage-action" onClick={() => open('share')}>
-            <Icon name="target" />
-            分享挑战名片 <span aria-hidden="true">↗</span>
-          </button>
-        </>
-      ) : (
-        <>
-          <p className="muted">{pilot ? '车库中尚无自定义坦克。' : '正在读取车库…'}</p>
-          <button className="secondary" disabled={!pilot} onClick={() => open('create')}>
-            ＋ 新建坦克
-          </button>
-        </>
-      )}
-      <button className="garage-action" onClick={() => open('backup')}>
-        <Icon name="lock" />
-        换机备份 / 恢复 <span aria-hidden="true">↗</span>
-      </button>
-      <Notice text={task.error} />
-      <div className="pilot-line">
-        <Avatar src={pilot?.avatar} name={pilot?.name ?? ''} size={23} />
-        {pilot?.name}
-      </div>
-    </aside>
-  );
-}
-export function TankForm({
+export type GarageDialog = '' | 'garage' | 'versions' | 'training' | 'share' | 'backup';
+export function Garage({
   tank,
-  close,
-  onSaved,
+  open,
+  fresh,
+  busy,
 }: {
   tank?: TankDto;
-  close: () => void;
-  onSaved: (msg: string) => void;
+  open: (m: GarageDialog) => void;
+  busy: boolean;
+  fresh: () => void;
 }) {
-  const { refresh, selectTank } = usePilot(),
-    task = useTask();
-  const [name, setName] = useState(tank?.name ?? ''),
-    [difficulty, setDifficulty] = useState<CreateTank['difficulty']>('easy');
-  const [avatar, setAvatar] = useState<File | null>(null);
-  async function save() {
-    if (
-      avatar &&
-      (avatar.size > 2 * 1024 * 1024 || !['image/png', 'image/webp', 'image/jpeg'].includes(avatar.type))
-    ) {
-      throw new Error('请选择 2 MiB 以内的 PNG、JPEG 或 WebP 图片。');
-    }
-    const t = tank
-      ? name.trim() !== tank.name
-        ? await api.renameTank(tank.id, name.trim())
-        : tank
-      : (await api.createTank({ name: name.trim(), difficulty })).tank;
-    if (!tank) await selectTank(t.id);
-    let notice = tank ? '已更新坦克档案。' : '坦克已入库，初始策略已装备。';
-    if (avatar)
-      try {
-        await api.tankAvatar(t.id, avatar);
-      } catch (e) {
-        notice += ' 头像未保存，可在编辑中重试。' + messageOf(e);
-      }
-    await refresh();
-    onSaved(notice);
-    close();
-  }
+  const { myTanks } = usePilot();
   return (
-    <Modal
-      eyebrow="TANK REGISTRY"
-      title={tank ? '编辑坦克档案' : '新建坦克'}
-      close={() => {
-        if (!task.busy) close();
-      }}
-    >
-      <form
-        onSubmit={e => {
-          e.preventDefault();
-          void task.run(save);
-        }}
-      >
-        <label>
-          坦克名称
-          <input
-            required
-            autoFocus
-            value={name}
-            onChange={e => setName(e.target.value)}
-            placeholder="为你的坦克命名"
-          />
-        </label>
-        {!tank && (
-          <label>
-            初始策略
-            <select
-              value={difficulty}
-              onChange={e => setDifficulty(e.target.value as CreateTank['difficulty'])}
-            >
-              {Object.entries(difficultyNames).map(([id, text]) => (
-                <option value={id} key={id}>
-                  {text}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label>
-          坦克头像 <small>可选 · PNG / JPEG / WebP · 2 MiB</small>
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={e => setAvatar(e.target.files?.[0] ?? null)}
-          />
-        </label>
-        <Notice text={task.error} />
-        <button className="primary" disabled={task.busy || !name.trim()}>
-          {task.busy ? '正在保存…' : tank ? '保存档案' : '创建坦克'}
+    <header className="garage-strip">
+      {myTanks.length ? (
+        <button disabled={busy} className="tank-switch" onClick={() => open('garage')}>
+          {tank && <Avatar src={tank.avatar} name={tank.name} size={24} />}
+          <strong>{tank?.name ?? '新坦克草案'}</strong>
+          {tank && <small>v{tank.versionNo}</small>} ⌄
         </button>
-      </form>
+      ) : (
+        <b className="draft-badge">新坦克草案</b>
+      )}
+      {!!myTanks.length && (
+        <button disabled={busy} className="icon-btn" aria-label="新造一辆" onClick={fresh}>
+          <Icon name="plus" />
+        </button>
+      )}
+      <nav>
+        {(
+          [
+            ['training', 'target', '训练'],
+            ['versions', 'history', '版本'],
+            ['share', 'share', '挑战码'],
+            ['backup', 'lock', '备份'],
+          ] as const
+        )
+          .filter(([id]) => tank || (id !== 'share' && id !== 'versions'))
+          .map(([id, icon, label]) => (
+            <button disabled={busy} key={id} aria-label={label} title={label} onClick={() => open(id)}>
+              <Icon name={icon} />
+              <span>{label}</span>
+            </button>
+          ))}
+      </nav>
+    </header>
+  );
+}
+export function TankSwitcher({
+  tank,
+  switched,
+  fresh,
+  close,
+}: {
+  tank?: TankDto;
+  switched: () => void;
+  fresh: () => void;
+  close: () => void;
+}) {
+  const { myTanks, selectTank, refresh } = usePilot(),
+    task = useTask();
+  const [editing, edit] = useState(''),
+    [name, setName] = useState(''),
+    [avatar, setAvatar] = useState<File>();
+  return (
+    <Modal title="我的车库" close={close}>
+      <div className="stack">
+        {myTanks.map((t) => (
+          <div key={t.id}>
+            <div className="garage-row">
+              <button
+                disabled={task.busy}
+                onClick={() =>
+                  void task.run(async () => {
+                    await selectTank(t.id);
+                    switched();
+                  })
+                }
+              >
+                <Avatar src={t.avatar} name={t.name} />
+                <b>{t.name}</b>
+                <small>v{t.versionNo}</small>
+                {t.id === tank?.id && ' ✓'}
+              </button>
+              <button
+                className="quiet"
+                onClick={() => {
+                  edit(t.id);
+                  setName(t.name);
+                  setAvatar(undefined);
+                }}
+              >
+                编辑
+              </button>
+            </div>
+            {editing === t.id && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void task.run(async () => {
+                    if (
+                      avatar &&
+                      (avatar.size > 2 * 1024 * 1024 ||
+                        !['image/png', 'image/jpeg', 'image/webp'].includes(avatar.type))
+                    )
+                      throw new Error('请选择 2 MiB 以内的 PNG、JPEG 或 WebP');
+                    if (name.trim() !== t.name) await api.renameTank(t.id, name.trim());
+                    try {
+                      if (avatar) await api.tankAvatar(t.id, avatar);
+                    } finally {
+                      await refresh();
+                    }
+                    edit('');
+                  });
+                }}
+              >
+                <input
+                  aria-label="坦克名称"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <input
+                  aria-label="更换头像"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(e) => setAvatar(e.target.files?.[0])}
+                />
+                <button className="secondary" disabled={!name.trim() || task.busy}>
+                  保存
+                </button>
+              </form>
+            )}
+          </div>
+        ))}
+        <button className="primary" onClick={fresh}>
+          ＋ 新造一辆
+        </button>
+        <Notice text={task.error} />
+      </div>
     </Modal>
   );
 }
@@ -196,13 +166,12 @@ export function BackupDialog({
   return (
     <Modal
       title={initial ? '恢复车手档案' : '换机备份 / 恢复'}
-      eyebrow="PRIVATE RECOVERY"
       close={() => {
         if (!task.busy) close();
       }}
     >
       <div className="stack">
-        <p className="muted">恢复后将切换到备份的车手与车库。持有恢复码的人都能使用该档案，请私下保管。</p>
+        <p className="muted">恢复码可接管车库，请私下保管。</p>
         {!initial &&
           (url ? (
             <Poster privateCard url={url} title={pilot?.name ?? '车手档案'} />
@@ -220,7 +189,7 @@ export function BackupDialog({
             </button>
           ))}
         <form
-          onSubmit={e => {
+          onSubmit={(e) => {
             e.preventDefault();
             void task.run(async () => {
               await recoverProfile(recoveryToken(value));
@@ -238,7 +207,7 @@ export function BackupDialog({
               autoComplete="off"
               value={value}
               placeholder="粘贴私人恢复链接或恢复码"
-              onChange={e => setValue(e.target.value)}
+              onChange={(e) => setValue(e.target.value)}
             />
           </label>
           <button className="primary" disabled={!value.trim() || task.busy}>
@@ -252,7 +221,7 @@ export function BackupDialog({
 }
 export function ChallengePoster({ tank, close }: { tank: TankDto; close: () => void }) {
   return (
-    <Modal title="分享挑战名片" eyebrow="FRIEND CHALLENGE" close={close}>
+    <Modal title="分享挑战名片" close={close}>
       <Poster title={tank.name} url={challengeUrl(location.origin, tank.id)} />
     </Modal>
   );
