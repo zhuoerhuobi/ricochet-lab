@@ -129,26 +129,33 @@ export async function publishStrategy(id, file) {
 
 export const STRATEGY_LIMIT = 256 * 1024;
 let validating = 0;
-export async function publishBytes(id, bytes, file = 'strategy.mjs') {
-  const tank = await readTank(id);
+export async function validateStrategy(bytes, trial = false) {
   if (bytes.length > STRATEGY_LIMIT) throw new InputError('策略最大 256 KiB', 413);
   if (validating >= 2) throw new InputError('正在校验其他策略，请稍后重试', 429);
+  let source;
+  try { source = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { throw new InputError('请使用 UTF-8 编码的策略'); }
   validating++;
   try {
     const worker = new Worker(new URL('./validate-strategy.mjs', import.meta.url), {
-      workerData: new TextDecoder('utf-8', { fatal: true }).decode(bytes), execArgv: [],
+      workerData: { source, trial }, execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 64 },
     });
     let timer;
     try {
-      await new Promise((resolve, reject) => {
-        timer = setTimeout(() => reject(new InputError('策略加载超时')), 5000);
-        worker.once('message', message => message ? reject(new InputError(message)) : resolve());
+      return await new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new InputError('试运行超时，请简化每一帧的计算')), 5000);
+        worker.once('message', ({ error, round }) => error ? reject(new InputError(error)) : resolve(round));
         worker.once('error', reject);
         worker.once('exit', () => reject(new InputError('策略验证线程提前退出')));
       });
     } finally { clearTimeout(timer); await worker.terminate(); }
   } finally { validating--; }
+}
+
+export async function publishBytes(id, bytes, file = 'strategy.mjs') {
+  const tank = await readTank(id);
+  await validateStrategy(bytes);
   const version = { file, sha256: sha256(bytes), runtime: 'quickjs' };
   await mkdir(STRATEGIES, { recursive: true });
   await atomicWrite(join(STRATEGIES, version.sha256 + '.mjs'), bytes);

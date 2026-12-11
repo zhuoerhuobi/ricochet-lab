@@ -900,3 +900,23 @@ select {
     transition: none !important;
   }
 }
+.lobby-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.result-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 520px) {
+  .mast nav { gap: 13px; }
+  .mast .wordmark { font-size: 17px; }
+  .mast .mark { margin-right: 2px; }
+  .lobby-actions > * { padding-inline: 13px; gap: 10px; }
+}
+@media (max-width: 372px) {
+  .mast { gap: 8px; }
+  .mast .wordmark span { display: none; }
+  .mast nav { gap: 9px; }
+  .mast nav a { font-size: 13px; }
+}

@@ -1,4 +1,5 @@
 import { requireTankAccess } from './cli-access.mjs';
+import { requireOwner } from './ownership.mjs';
 import { Worker } from 'node:worker_threads';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -88,7 +89,10 @@ async function joinRoom(room, token, body, request) {
   const { kind = 'human', tankId = null, password = '' } = body;
   if (!['human', 'bot', 'spectator'].includes(kind)) throw new InputError('席位类型无效');
   const entrant = kind === 'bot' && token !== room.hostToken;
-  if (entrant) await requireTankAccess(request, tankId);
+  if (entrant) {
+    if (request.headers['x-arena-key']) await requireTankAccess(request, tankId);
+    else await requireOwner(request, 'tanks', tankId);
+  }
   if (!allowedToWatch(room, token) && (typeof password !== 'string' ||
     !timingSafeEqual(room.password, passwordHash(room.id, password)))) throw new InputError('房间密码不正确', 403);
   if (kind === 'spectator') return { room: publicRoom(room), seatId: null, seatToken: room.spectatorToken };

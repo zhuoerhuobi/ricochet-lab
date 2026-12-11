@@ -1,3 +1,4 @@
+import { reviewLink } from './garage.mjs';
 import { HZ, radians } from '../engine/game.mjs';
 import { Replay } from '../engine/replay.mjs';
 import { COLORS, Field, HIT_EFFECT_TICKS, controlStatus, slotLabel } from './field.mjs';
@@ -381,6 +382,8 @@ async function init() {
   if (!id) { notice('还没有可回放的比赛'); return; }
   base = '/runs/' + encodeURIComponent(id);
   report = await json(base + '/report.json');
+  const review = reviewLink(report.bots, id);
+  if (review) { $('review').href = review; $('review').hidden = false; }
   fillReport(); renderList();
   $('workspace').hidden = false;
   const requested = Number(params.get('round'));

@@ -1,0 +1,106 @@
+body { min-height: 100dvh; background: radial-gradient(ellipse at 15% 8%, #303629, transparent 63%), var(--bg); }
+.shell { max-width: 1280px; padding-bottom: calc(45px + env(safe-area-inset-bottom)); }
+#garage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: clamp(18px,3.5vw,56px); }
+aside, .bench, #duel { background: var(--panel); border: 1px solid var(--line); }
+aside { position: sticky; top: 16px; }
+.art {
+  background: linear-gradient(0deg,#10150fe6,transparent 45%), url('/brand/workshop.jpg') 56% 46%/cover;
+  display: flex; align-items: end; aspect-ratio: 1.45; padding: clamp(18px, 2.3vw, 36px);
+}
+.art h1 { font-style: italic; font-weight: 700; font-size: clamp(36px, 4vw, 61px); line-height: 1; color: var(--acid); letter-spacing: -.045em; }
+.art em { display: inline-block; font-style: normal; color: var(--ink); font-weight: 900; transform: skew(-5deg); }
+.bench { min-width: 0; padding: clamp(22px, 2.6vw, 38px); border-top: 3px solid var(--acid); }
+.bench h2 { font-size: 24px; letter-spacing: -.04em; }
+p { color: var(--muted); overflow-wrap: anywhere; }
+#register { display: grid; gap: 15px; }
+#register p { margin-top: -8px; }
+.identity, .row, #duel, #links, .styles, .levels { display: flex; gap: 12px; align-items: center; }
+.identity > div, .identity > label:last-child { flex: 1; min-width: 0; }
+#register .identity { gap: 18px; margin: 15px 0; }
+#nickname { margin-top: 6px; }
+.badge {
+  width: 60px; height: 60px; display: grid; place-items: center; flex: none;
+  border: 1px solid #687252; background: #333b29; font-size: 27px; font-weight: 800; color: var(--acid); overflow: hidden;
+}
+.badge img { width: 100%; height: 100%; object-fit: cover; }
+.upload { position: relative; cursor: pointer; }
+.upload:focus-within { outline: 2px solid var(--acid); }
+.upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+#preview { width: 82px; height: 82px; border: 1px dashed #a1ae7a; padding-bottom: 12px; }
+#preview:after { content: "选头像"; position: absolute; bottom: 6px; color: var(--ink); font-size: 13px; text-shadow: 0 1px 4px black; }
+#preview:has(img) { padding: 0; }
+#my-tank .identity { padding: 20px; }
+#switch { font-size: 22px; font-weight: 800; text-align: left; padding: 0; display: flex; gap: 7px; align-items: center; max-width: 100%; }
+#tank-name, #equipped, #rival-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#equipped, #duel p { font-size: 15px; }
+#equipped { color: var(--acid); }
+.garage-links, .pair, .tabs { display: grid; grid-template-columns: 1fr 1fr; }
+.garage-links { border-top: 1px solid var(--line); }
+.garage-links button, .utility, .tabs button { min-height: 44px; font-weight: 650; }
+.garage-links button { padding-block: 14px; }
+.garage-links button + button { border-left: 1px solid var(--line); color: var(--muted); }
+.utility { color: var(--acid); padding: 8px 0; text-align: center; display: inline-grid; place-items: center; }
+.tabs { gap: 8px; border-bottom: 1px solid var(--line); margin: -10px 0 20px; }
+.tabs button { padding: 8px 0 13px; color: var(--muted); font-size: 18px; }
+.tabs [aria-pressed=true] { color: var(--acid); border-bottom: 3px solid; }
+.bench label { font-weight: 650; }
+.styles { margin: 10px 0; gap: 8px; flex-wrap: wrap; }
+.styles button { padding: 7px 11px; min-height: 38px; font-size: 14px; background: #373e30; color: var(--ink); border-radius: 2px; }
+.styles button:hover, .garage-links button:hover, #links a:hover { color: var(--acid); }
+textarea { display: block; font: 500 16px/1.42 var(--sans); width: 100%; padding: 12px; background: #181c16; color: var(--ink); border: 1px solid #555e47; border-radius: 3px; resize: vertical; }
+textarea:focus { outline: 2px solid var(--acid); }
+textarea::placeholder, input::placeholder { color: #afb4a3; }
+#design > button, #copy-review, dialog > button, dialog > a { width: 100%; margin-top: 12px; }
+#paste-guide, #source-hint, #progress, #recovery-error { margin-top: 10px; font-size: 14px; }
+.row { justify-content: space-between; margin-top: 14px; }
+.outcome { background: #30382a; color: var(--acid); border-left: 3px solid; padding: 12px; margin-top: 10px; }
+.outcome[data-error=true], #recovery-error { color: #ffc49b; }
+.levels { margin-block: 15px; gap: 8px; }
+.levels button { min-height: 48px; flex: 1; border: 1px solid #626855; font-weight: 700; }
+.levels [aria-pressed=true] { background: #404a2e; color: var(--acid); border-color: currentColor; }
+.opponent { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.opponent select { min-width: 0; flex: 1; }
+.pair { gap: 10px; }
+.pair button { padding-inline: 12px; }
+#summary { margin-top: 20px; border-top: 1px solid var(--line); }
+#results-title { margin: 16px 0 10px; font-size: 18px; overflow-wrap: anywhere; }
+.score { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; color: var(--muted); }
+.score strong { display: block; font: italic 700 32px Barlow,sans-serif; color: var(--ink); }
+.score div:first-child strong { color: var(--acid); }
+#links { gap: 18px; flex-wrap: wrap; }
+#links a { color: var(--orange); padding: 10px 0; font-weight: 650; }
+#duel { justify-content: space-between; padding: 18px; border-left: 4px solid var(--orange); margin-bottom: 20px; }
+#duel .identity { min-width: 0; }
+#duel .pair { flex-shrink: 0; }
+#tank-options button { width: 100%; min-height: 50px; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#tank-options button[aria-current] { color: var(--acid); }
+#restore-link { margin-top: 15px; }
+.poster { text-align: center; }
+#code { display: block; margin: 0 auto 12px; width: min(264px,100%); }
+#card.private p { color: var(--orange); }
+#manual textarea { user-select: all; }
+#notice { text-align: center; bottom: max(18px,env(safe-area-inset-bottom)); }
+@media (max-width: 760px) {
+  #garage { display: block; }
+  aside { position: static; }
+  .art { aspect-ratio: 2.15; background-position: 50% 48%; }
+  #my-tank .identity { padding: 12px; }
+  #garage:has(#my-tank:not([hidden])) .art { aspect-ratio: 3.6; }
+  .art h1 { font-size: 32px; }
+  .badge { width: 48px; height: 48px; font-size: 23px; }
+  .bench { padding: 18px 15px; margin-top: 14px; }
+  .tabs { margin-bottom: 15px; }
+  .tabs button { font-size: 16px; }
+  .garage-links button { font-size: 15px; padding: 8px 0; }
+  #duel { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; margin-bottom: 14px; padding: 14px; }
+  #register .identity { gap: 12px; }
+  #preview { width: 70px; height: 70px; }
+  #switch { font-size: 19px; }
+  .styles { gap: 6px; }
+  .styles button { font-size: 14px; padding-inline: 8px; }
+}
+@media (max-width: 355px) {
+  .styles button { font-size: 13px; padding-inline: 5px; }
+  .bench { padding: 14px 10px; }
+  .pair button { font-size: 14px; padding-inline: 5px; }
+}

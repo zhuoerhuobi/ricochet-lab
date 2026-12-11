@@ -15,7 +15,7 @@
         ><b class="mark" aria-hidden="true">↯</b>RICOCHET<span>LAB</span></a
       >
       <nav aria-label="主导航">
-        <a href="/rooms.html" aria-current="page">大厅</a><a href="/arena.html">训练场</a
+        <a href="/rooms.html" aria-current="page">大厅</a><a href="/workshop.html">工坊</a><a href="/arena.html">训练场</a
         ><a href="/index.html">回放室</a>
       </nav>
     </header>
@@ -24,7 +24,10 @@
         <div class="cover-body">
           <h1 id="cover-title">折线<span>竞技场</span></h1>
           <p>迷宫弹射对战 <i></i> 2–6 人</p>
-          <button class="primary" id="new-room" type="button">创建房间 <b aria-hidden="true">↗</b></button>
+          <div class="lobby-actions">
+            <button class="primary" id="new-room" type="button">创建房间 <b aria-hidden="true">↗</b></button>
+            <a class="secondary" href="/workshop.html">AI 战术工坊</a>
+          </div>
         </div>
       </section>
       <section class="directory" aria-labelledby="rooms-title">
@@ -54,7 +57,7 @@
       <section id="hangar-actions" class="hangar-actions" aria-label="房间操作">
         <div id="guest-actions" hidden>
           <button id="join-seat" class="primary">入座驾驶 <b aria-hidden="true">↗</b></button
-          ><button id="spectate" class="secondary">旁观</button>
+          ><button id="join-bot" class="secondary" hidden>派我的坦克</button><button id="spectate" class="secondary">旁观</button>
         </div>
         <div id="host-actions" hidden>
           <button id="start-room" class="primary" disabled>开始对战 <b aria-hidden="true">▶</b></button
@@ -86,7 +89,8 @@
             <div class="result-actions">
               <button type="button" id="result-rematch" class="primary" hidden>再来一局</button
               ><a class="secondary" id="result-replay" hidden>本局回放</a
-              ><a class="secondary" href="/rooms.html">返回大厅</a>
+              ><a class="secondary" id="workshop-review" hidden>豆包复盘</a>
+              <a class="secondary" href="/rooms.html">返回大厅</a>
             </div>
           </div>
         </section>

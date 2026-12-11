@@ -49,7 +49,7 @@ export function roomBattle(send, rematch, notify) {
     return Boolean(room && !$('battle').hidden && room.status === 'running' && !replay?.game.outcome);
   }
   function driving() {
-    return active() && side >= 0 && replay.game.tanks[side]?.alive;
+    return active() && room.seats[side]?.kind === 'human' && replay.game.tanks[side]?.alive;
   }
   function render(now) {
     animation = 0;
@@ -73,7 +73,7 @@ export function roomBattle(send, rematch, notify) {
           ? '已出局 · 观战'
           : side < 0
             ? '观战'
-            : '对战中';
+            : room.seats[side].kind === 'bot' ? 'AI 驾驶' : '对战中';
     $('point').textContent = controlStatus(game, room.seats);
     if (me) {
       const capacity = me.maxShots ?? game.rules.maxShots;
@@ -110,7 +110,7 @@ export function roomBattle(send, rematch, notify) {
       fire = pending = false;
     }
     room = next;
-    const mySide = room.seats.findIndex((seat) => seat.id === seatId && seat.kind === 'human');
+    const mySide = room.seats.findIndex(seat => seat.id === seatId);
     if (side !== mySide || field.rosterKey !== key) {
       side = mySide;
       field.setRoster(room.seats, side);

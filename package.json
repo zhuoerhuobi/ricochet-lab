@@ -21,6 +21,7 @@
   "dependencies": {
     "acorn": "8.19.0",
     "acorn-walk": "8.3.5",
+    "qrcode-generator": "2.0.4",
     "quickjs-emscripten": "0.32.0"
   }
 }

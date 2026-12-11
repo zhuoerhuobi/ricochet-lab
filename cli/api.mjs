@@ -9,7 +9,7 @@ import { ownerSigner, requireOwner } from './ownership.mjs';
 import { RUNS } from './paths.mjs';
 import { requireTankAccess, requireCli } from './cli-access.mjs';
 import { roomsApi } from './rooms.mjs';
-import { AVATAR_LIMIT, STRATEGY_LIMIT, publishBytes, InputError, createTank, listTanks, publicTank, readTank, renameTank, setAvatar } from './tanks.mjs';
+import { AVATAR_LIMIT, STRATEGY_LIMIT, publishBytes, validateStrategy, InputError, createTank, listTanks, publicTank, readTank, renameTank, setAvatar } from './tanks.mjs';
 
 const active = new Map();
 const failures = new Map();
@@ -166,11 +166,27 @@ export async function api(request, response, parts, { publicServer = Boolean(pub
       if (!id && method === 'GET') return send(response, 200, await listTanks());
       if (!id && method === 'POST') {
         const body = await readJson(request);
-        const sign = (publicServer || request.headers['x-arena-key']) ? await ownerSigner() : null;
+        const sign = await ownerSigner();
         const tank = await createTank(body.id, body.name, body.difficulty);
-        return send(response, 201, sign ? { ...tank, ownerToken: sign('tanks', tank.id) } : tank);
+        return send(response, 201, { ...tank, ownerToken: sign('tanks', tank.id) });
       }
       if (id && !action && method === 'GET') return send(response, 200, publicTank(await readTank(id)));
+      if (id && action === 'workshop') {
+        await requireOwner(request, 'tanks', id);
+        if (method === 'GET') {
+          const tank = await readTank(id);
+          const source = tank.strategy.runtime === 'quickjs' ? await readFile(tank.script, 'utf8') : null;
+          return send(response, 200, { tank: publicTank(tank), source });
+        }
+        if (method === 'POST') {
+          await readTank(id);
+          const round = await validateStrategy(await readBody(request, STRATEGY_LIMIT), true);
+          return send(response, 200, round);
+        }
+        if (method === 'PUT') {
+          return send(response, 200, await publishBytes(id, await readBody(request, STRATEGY_LIMIT)));
+        }
+      }
       if (id && !action && method === 'PATCH') {
         if (request.headers['x-arena-key']) await requireTankAccess(request, id);
         else if (publicServer) await requireOwner(request, 'tanks', id);

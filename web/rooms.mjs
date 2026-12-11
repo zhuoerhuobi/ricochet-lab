@@ -1,4 +1,5 @@
 import { COLORS, slotLabel } from './field.mjs';
+import { currentKey, request, reviewLink, roomKey as storageKey, roomLink, tankToken } from './garage.mjs';
 import { roomBattle } from './room-battle.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -13,8 +14,6 @@ const statuses = {
   closed: '房间已关闭',
 };
 const kinds = { human: '玩家', bot: 'AI' };
-const roomLink = (value) => '/rooms.html?room=' + encodeURIComponent(value);
-const storageKey = (value) => 'ricochet.room.' + value;
 let room,
   rooms = [],
   filter = 'all',
@@ -39,24 +38,6 @@ function node(tag, className, content) {
 function save(next) {
   credentials = next;
   sessionStorage.setItem(storageKey(id), JSON.stringify(next));
-}
-async function request(path, data, token) {
-  const headers = {};
-  if (token) headers.Authorization = 'Bearer ' + token;
-  if (data !== undefined) headers['Content-Type'] = 'application/json';
-  const response = await fetch(path, {
-    method: data === undefined ? 'GET' : 'POST',
-    headers,
-    body: data === undefined ? undefined : JSON.stringify(data),
-    cache: 'no-store',
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(payload.error || '请求失败（' + response.status + '）');
-    error.status = response.status;
-    throw error;
-  }
-  return payload;
 }
 const action = (name, data, token) => request(base + '/' + name, data, token);
 function notify(message, linger = 4000) {
@@ -278,7 +259,10 @@ function apply(next) {
   }
   if (['running', 'complete'].includes(room.status) && mayWatch()) {
     display('battle');
-    battle.open(next, credentials.seatId, credentials.hostToken);
+    battle.open(next, credentials.seatId ?? credentials.focusId, credentials.hostToken);
+    const review = next.status === 'complete' && reviewLink(next.seats, next.matchId);
+    $('workshop-review').hidden = !review;
+    if (review) $('workshop-review').href = review;
   } else {
     const playing = !$('battle').hidden;
     display('hangar');
@@ -292,6 +276,7 @@ function apply(next) {
     $('seats').replaceChildren(...Array.from({ length: room.capacity }, (_, i) => seatView(room.seats[i], i)));
     $('guest-actions').hidden = terminal || room.status === 'starting' || Boolean(seat) || (!waiting && mayWatch());
     $('join-seat').hidden = !waiting || room.seats.length >= room.capacity;
+    $('join-bot').hidden = $('join-seat').hidden || Boolean(credentials.hostToken) || !hasGarage();
     $('spectate').hidden = Boolean(streamToken()) || (waiting && !room.locked && credentials.spectating);
     $('host-actions').hidden = !credentials.hostToken || !waiting;
     $('start-room').disabled = !waiting || room.seats.length < 2;
@@ -360,6 +345,10 @@ async function refreshRoom() {
   try {
     apply(await request(base));
     connect();
+    if (credentials.autoStart && credentials.hostToken && room.status === 'waiting') {
+      save({ ...credentials, autoStart: false });
+      await runHost('start');
+    }
   } catch (error) {
     if (error.status === 404) {
       disconnect();
@@ -376,15 +365,24 @@ async function refreshRoom() {
     loading = false;
   }
 }
-function join(kind) {
+function hasGarage() {
+  return Object.keys(localStorage).some(key => key.startsWith('ricochet.owner.tanks.'));
+}
+
+function join(kind, garage) {
   const fields = kind === 'human' ? [nickField()] : [];
-  if (room.locked && !streamToken())
+  if (kind === 'bot') {
+    const choices = garage.map(tank => [tank.id, tank.name]);
+    const favorite = garage.find(tank => tank.id === localStorage.getItem(currentKey));
+    fields.push(input('tankId', '我的坦克', favorite?.id ?? garage[0].id, { choices }));
+  }
+  if (room.locked && (kind === 'bot' || !streamToken()))
     fields.push(input('password', '房间密码', '', { type: 'password', required: true, maxLength: 64 }));
   const enter = async (data) => {
     const result = await action(
       'join',
-      { kind, password: data.password, name: data.driver?.trim() },
-      streamToken(),
+      { kind, password: data.password, name: data.driver?.trim(), tankId: data.tankId },
+      kind === 'bot' ? tankToken(data.tankId) : streamToken(),
     );
     if (kind === 'human') localStorage.setItem('ricochet.driver', data.driver.trim());
     save({
@@ -396,20 +394,27 @@ function join(kind) {
     apply(result.room);
     connect();
   };
-  if (fields.length) dialog(kind === 'human' ? '入座驾驶' : '进入旁观席', fields, '加入房间', enter);
+  if (fields.length) dialog({ human: '入座驾驶', bot: '派出我的坦克', spectator: '进入旁观席' }[kind], fields, '加入房间', enter);
   else enter({}).catch((err) => notify(err.message));
 }
 $('join-seat').onclick = () => join('human');
+$('join-bot').onclick = async () => {
+  try {
+    const garage = (await request('/api/tanks')).filter(tank => tankToken(tank.id));
+    if (garage.length) join('bot', garage);
+    else notify('请先在战术工坊创建坦克');
+  } catch (error) { notify(error.message); }
+};
 $('spectate').onclick = () => join('spectator');
 $('add-bot').onclick = async () => {
   $('add-bot').disabled = true;
   try {
     const tanks = await request('/api/tanks');
-    const choices = tanks.map((tank) => [tank.id, tank.name]);
+    const choices = tanks.map(tank => [tank.id, (tankToken(tank.id) ? '我的 · ' : '') + tank.name]);
     dialog(
       '加入 AI',
       [
-        input('tankId', '选择坦克', choices.find(([value]) => value === 'practice-easy')?.[0] ?? choices[0]?.[0], {
+        input('tankId', '选择坦克', tanks.find(tank => tank.id === localStorage.getItem(currentKey) && !room.seats.some(seat => seat.tankId === tank.id))?.id ?? 'practice-easy', {
           choices,
         }),
       ],

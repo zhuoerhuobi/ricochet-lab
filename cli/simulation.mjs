@@ -7,7 +7,7 @@ import { pairSeed, randomFrom } from '../engine/maze.mjs';
 async function loadBot(entry, round, side, seed) {
   if (entry.runtime === 'quickjs') {
     const { hostedBot } = await import('./strategy-runtime.mjs');
-    return hostedBot(await readFile(entry.script, 'utf8'), entry.name, seed);
+    return hostedBot(entry.source ?? await readFile(entry.script, 'utf8'), entry.name, seed);
   }
   const url = pathToFileURL(entry.script);
   url.searchParams.set('match', round + '-' + side);

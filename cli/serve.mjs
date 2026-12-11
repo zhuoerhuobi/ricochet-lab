@@ -37,7 +37,8 @@ const server = createServer(async (request, response) => {
     }
     if (!parts.length) parts.push(url.searchParams.has('run') || url.searchParams.has('view') ? 'index.html' : 'rooms.html');
     const scopes = { engine: join(ROOT, 'engine'), runs: RUNS, avatars: AVATARS, skills: join(ROOT, 'skills') };
-    const base = Object.hasOwn(scopes, parts[0]) ? scopes[parts.shift()] : join(ROOT, 'web');
+    const base = pathname === '/qrcode.mjs' ? join(ROOT, 'node_modules/qrcode-generator/dist')
+      : Object.hasOwn(scopes, parts[0]) ? scopes[parts.shift()] : join(ROOT, 'web');
     if (base === RUNS && parts.length === 1 && parts[0] === 'latest.json') {
       const body = JSON.stringify({ id: await latestMatchId() });
       response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
