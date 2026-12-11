@@ -1,21 +1,20 @@
 services:
   arena:
-    image: node:22-alpine
-    working_dir: /game
-    command: ["node", "cli/serve.mjs", "--host", "0.0.0.0", "--port", "4173"]
+    build: .
     user: "${ARENA_UID:-1000}:${ARENA_GID:-1000}"
     init: true
     restart: unless-stopped
     ports:
       - "${ARENA_PORT:-4173}:4173"
     volumes:
-      - .:/game:ro
       - ./arena-data:/game/arena-data
       - ./runs:/game/runs
     environment:
+      ARENA_DATA_DIR: /game/arena-data
+      ARENA_RUNS_DIR: /game/runs
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4173/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4173/api/v2/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 20s
       timeout: 5s
       start_period: 5s

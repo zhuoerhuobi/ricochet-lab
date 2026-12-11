@@ -1,7 +1,7 @@
 import {
   canSee, cellAt, centerOf, clamp, forkGame, IDLE, packAction,
-  shortestAngle, step, wallHit,
-} from 'ricochet-lab/bot';
+  primaryControlZone, shortestAngle, step, wallHit,
+} from '@ricochet/engine/sdk';
 
 export const name = 'GPT Sol';
 
@@ -48,7 +48,7 @@ function chooseOpponent(obs, memory, activeShots) {
     const shotsPerFire = tank.shotsPerFire ?? 1;
     const loaded = activeShots[tank.id] + shotsPerFire <= (tank.maxShots ?? rules.maxShots);
     const readiness = loaded ? (tank.cooldown <= rules.decisionTicks ? 1 : 0.72) : 0.2;
-    const spread = shotsPerFire > 1 ? Math.tan(rules.volleySpread) : 0;
+    const spread = shotsPerFire > 1 ? Math.tan(tank.volleySpread) : 0;
     const cost = visible ? gap + (18 + 100 * spread) * Math.cos(facingUs) : 55 + map.cell * lengths[here];
     return {
       tank, visible, gap, lengths, readiness, spread, barrelX: Math.cos(tank.angle), barrelY: Math.sin(tank.angle),
@@ -99,7 +99,8 @@ function gunExposure({ map, rules }, opponents, point) {
 }
 
 function captureGoal(obs, memory, opponents) {
-  const { self, rules, tick, map, controlPoint } = obs;
+  const { self, rules, tick, map } = obs;
+  const controlPoint = primaryControlZone(obs);
   if (!controlPoint || self.level > controlPoint.level) return null;
   const here = cellAt(map, self.x, self.y);
   const lengths = distancesFrom(map, memory, controlPoint.cell);
@@ -107,12 +108,12 @@ function captureGoal(obs, memory, opponents) {
   const gap = distance(self, controlPoint);
   const direct = gap <= 2.6 * map.cell && canSee(map, self, controlPoint, rules.tankRadius);
   const path = direct ? gap : Math.max(gap, lengths[here] * map.cell);
-  const travel = Math.max(0, path - rules.controlRadius) * rules.hz / rules.speed;
-  const deadline = controlPoint.level === 1 ? rules.controlChangeTick : rules.tickLimit;
-  const holdLeft = rules.captureTicks - held;
+  const travel = Math.max(0, path - controlPoint.radius) * rules.hz / rules.speed;
+  const deadline = controlPoint.level === 1 ? (obs.mode.config.controlChangeTick ?? rules.tickLimit) : rules.tickLimit;
+  const holdLeft = controlPoint.targetTicks - held;
   const canUpgrade = tick + travel + holdLeft <= deadline;
   const canContest = controlPoint.occupant !== null && controlPoint.occupant !== self.id
-    && tick + travel < Math.min(deadline, tick + rules.captureTicks - controlPoint.heldTicks)
+    && tick + travel < Math.min(deadline, tick + controlPoint.targetTicks - controlPoint.heldTicks)
     && controlPoint.heldTicks > 0;
   if (!canUpgrade && !canContest) return null;
 
@@ -125,8 +126,8 @@ function captureGoal(obs, memory, opponents) {
       best = score;
       anchor = point;
     }
-    if (held && gap < rules.controlRadius - 2) consider({ x: self.x, y: self.y });
-    const offset = rules.controlRadius * 0.55;
+    if (held && gap < controlPoint.radius - 2) consider({ x: self.x, y: self.y });
+    const offset = controlPoint.radius * 0.55;
     for (const dx of [-offset, 0, offset]) {
       for (const dy of [-offset, 0, offset]) {
         const point = { x: controlPoint.x + dx, y: controlPoint.y + dy };
@@ -155,8 +156,8 @@ function attackAngles(obs, opponents) {
     const cost = time + yaw * 0.18 + (bank ? 0.19 : 0);
     angles.push({ angle, cost });
     if (self.shotsPerFire > 1) {
-      angles.push({ angle: angle - rules.volleySpread, cost: cost + 0.07 });
-      angles.push({ angle: angle + rules.volleySpread, cost: cost + 0.07 });
+      angles.push({ angle: angle - self.volleySpread, cost: cost + 0.07 });
+      angles.push({ angle: angle + self.volleySpread, cost: cost + 0.07 });
     }
   }
 
@@ -201,7 +202,7 @@ function attackAngles(obs, opponents) {
 }
 
 function traceBullet(obs, bullet) {
-  const state = forkGame({ ...obs, bullets: [bullet], controlPoint: null });
+  const state = forkGame({ ...obs, bullets: [bullet] });
   // Precompute an unobstructed-by-tanks trajectory. Each frame checks which rounds still exist.
   for (const tank of state.tanks) tank.alive = false;
   state.settling = null;
@@ -308,7 +309,7 @@ function coast(tank, rules, fraction = 1) {
 
 function driveScore(obs, plan, target, opponents, candidate, tracks, horizon) {
   const { self, rules } = obs;
-  const sim = forkGame({ ...obs, bullets: [], controlPoint: null });
+  const sim = forkGame({ ...obs, bullets: [] });
   const nearHull = 2 * (rules.tankRadius + Math.max(rules.speed, rules.reverseSpeed) * rules.decisionTicks / rules.hz) + 2;
   const actions = sim.tanks.map(other => {
     if (other.id === self.id) return IDLE;
@@ -329,7 +330,7 @@ function driveScore(obs, plan, target, opponents, candidate, tracks, horizon) {
     actions[self.id] = frame <= candidate.turnTicks ? turning : straight;
     step(sim, actions);
     if (plan.control) {
-      if (distance(tank, plan.control.center) <= rules.controlRadius) heldFrames++;
+      if (distance(tank, plan.control.center) <= plan.control.center.radius) heldFrames++;
       else { heldFrames = 0; stayedInside = false; }
     }
     if (target && (frame === rules.decisionTicks || frame === horizon || frame % 12 === 0)) {
@@ -380,10 +381,7 @@ function shotResult(obs, candidate, speedFactor) {
       hits++;
       firstHit ||= tick;
     }
-    if (tick >= rules.decisionTicks) {
-      sim.controlPoint = null;
-      if (!sim.bullets.length) break;
-    }
+    if (tick >= rules.decisionTicks && !sim.bullets.length) break;
   }
   return { hits, firstHit, selfHit: 0 };
 }
@@ -457,16 +455,16 @@ function clearanceAction(plan, tick) {
 function planClearance(obs, memory) {
   const { settling, tick, self, rules } = obs;
   if (!obs.bullets.length) return HOLD;
-  if (memory.clearance?.until === settling.until) return clearanceAction(memory.clearance, tick);
+  if (memory.clearance?.until === settling) return clearanceAction(memory.clearance, tick);
 
   // After the last elimination, no tank can alter the remaining projectile paths.
   // Keep a maneuver only if the engine confirms survival through the actual deadline.
   function tryPlan(turning, driving, turnTicks, driveTicks) {
-    const plan = { turning, driving, turnEnd: tick + turnTicks, driveEnd: tick + driveTicks, until: settling.until };
+    const plan = { turning, driving, turnEnd: tick + turnTicks, driveEnd: tick + driveTicks, until: settling };
     const sim = forkGame(obs);
     const actions = sim.tanks.map(() => IDLE);
     const turnInput = packAction(turning), driveInput = packAction(driving);
-    while (sim.tick < plan.until && sim.tanks[self.id].alive) {
+    while (!sim.outcome && sim.tick < plan.until && sim.tanks[self.id].alive) {
       actions[self.id] = sim.tick < plan.turnEnd ? turnInput : sim.tick < plan.driveEnd ? driveInput : IDLE;
       step(sim, actions);
     }
@@ -492,7 +490,7 @@ function planClearance(obs, memory) {
         if (action) return action;
       }
     }
-    if (tick + duration >= settling.until) break;
+    if (tick + duration >= settling) break;
   }
   return null;
 }
@@ -505,7 +503,7 @@ export default function decide(obs, memory) {
   const activeShots = new Uint8Array(obs.tanks.length);
   for (const bullet of obs.bullets) activeShots[bullet.owner]++;
   const { target, opponents } = chooseOpponent(obs, memory, activeShots);
-  const end = (obs.settling?.until ?? obs.rules.tickLimit) - obs.tick;
+  const end = (obs.settling ?? obs.rules.tickLimit) - obs.tick;
   const horizon = Math.min(end, target ? 48 : 72);
   if (horizon <= 0) return HOLD;
   const tracks = nearbyTracks(obs, memory, horizon);

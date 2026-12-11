@@ -2,4 +2,7 @@
 /arena-data/
 .DS_Store
 
-/node_modules/
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/

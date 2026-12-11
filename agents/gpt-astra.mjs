@@ -1,6 +1,6 @@
 import {
-  canSee, cellAt, centerOf, clamp, forkGame, IDLE, packAction, shortestAngle, step, wallHit,
-} from 'ricochet-lab/bot';
+  canSee, cellAt, centerOf, clamp, forkGame, IDLE, packAction, primaryControlZone, shortestAngle, step, wallHit,
+} from '@ricochet/engine/sdk';
 
 export const name = 'GPT Astra';
 
@@ -136,7 +136,7 @@ function coversLane(obs, bullet, point, arrival) {
 
 function directShot(obs, enemy, lead, active) {
   const { self, rules } = obs;
-  const spread = self.shotsPerFire === 3 ? rules.volleySpread : 0;
+  const spread = self.volleySpread;
   const offsets = spread ? [0, -spread, spread] : [0];
   const aims = [];
   function add(point, weight) {
@@ -150,7 +150,8 @@ function directShot(obs, enemy, lead, active) {
       tolerance: Math.atan2(0.88 * (rules.tankRadius + rules.bulletRadius), length) });
   }
   add(lead, 2);
-  const holding = obs.controlPoint?.occupant === enemy.id && enemy.level <= obs.controlPoint.level;
+  const point = primaryControlZone(obs);
+  const holding = point?.occupant === enemy.id && enemy.level <= point.level;
   add(enemy, holding ? 2.6 : 1.3);
   const line = bearing(self, enemy);
   const flight = clamp((distance(self, enemy) - rules.muzzleDistance) / rules.bulletSpeed, 0, 0.8);
@@ -203,20 +204,21 @@ function bankShot(obs, target) {
 }
 
 function controlPlan(obs, memory, enemy, shot, range, facing) {
-  const { controlPoint: point, self, rules, map } = obs;
+  const { self, rules, map } = obs;
+  const point = primaryControlZone(obs);
   if (!point) return null;
   const hops = distancesTo(map, point.cell, memory);
-  const toCenter = distance(self, point), inside = toCenter <= rules.controlRadius;
+  const toCenter = distance(self, point), inside = toCenter <= point.radius;
   const route = canSee(map, self, point, rules.tankRadius + 0.4) ? toCenter
     : Math.max(toCenter, hops[cellAt(map, self.x, self.y)] * map.cell);
-  const arrival = Math.ceil(Math.max(0, route - rules.controlRadius) * rules.hz / rules.speed);
+  const arrival = Math.ceil(Math.max(0, route - point.radius) * rules.hz / rules.speed);
   const flightTicks = shot ? Math.ceil(Math.max(0, shot.length - rules.muzzleDistance) * rules.hz / rules.bulletSpeed)
     : 2 * rules.hz;
-  const deadline = point.level === 1 ? rules.controlChangeTick : rules.tickLimit - rules.decisionTicks - flightTicks;
+  const deadline = point.level === 1 ? (obs.mode.config.controlChangeTick ?? rules.tickLimit) : rules.tickLimit - rules.decisionTicks - flightTicks;
   const held = point.occupant === self.id ? point.heldTicks : 0;
-  const canClaim = self.level <= point.level && obs.tick + arrival + rules.captureTicks - held <= deadline;
+  const canClaim = self.level <= point.level && obs.tick + arrival + point.targetTicks - held <= deadline;
   const holder = obs.enemies.find(e => e.id === point.occupant && e.level <= point.level);
-  const theirUpgradeIn = rules.captureTicks - point.heldTicks;
+  const theirUpgradeIn = point.targetTicks - point.heldTicks;
   const canDeny = holder && arrival <= theirUpgradeIn && obs.tick + theirUpgradeIn <= deadline;
   if (!canClaim && !canDeny) return null;
 
@@ -252,9 +254,9 @@ function engagement(obs, memory, ammo) {
     } else if (range < 245) {
       shot = bankShot(obs, leadPoint(obs, enemy, range + 42));
     }
-    const point = obs.controlPoint;
+    const point = primaryControlZone(obs);
     const capturePriority = point?.occupant === enemy.id && enemy.level <= point.level
-      ? 22 + 55 * point.heldTicks / rules.captureTicks : 0;
+      ? 22 + 55 * point.heldTicks / point.targetTicks : 0;
     const cost = (shot
       ? shot.length + (shot.bank ? 40 : 0) + 17 * Math.abs(shortestAngle(shot.angle - self.angle))
       : 105 + hops[here] * map.cell + 0.18 * range)
@@ -285,7 +287,7 @@ function engagement(obs, memory, ammo) {
 // With no hulls to absorb it, a projectile has one deterministic path up to expiry.
 // Cache that path once and consult it only while the real projectile is still present.
 function traceBullet(obs, bullet) {
-  const sim = forkGame({ ...obs, bullets: [bullet], controlPoint: null });
+  const sim = forkGame({ ...obs, bullets: [bullet] });
   for (const tank of sim.tanks) tank.alive = false;
   sim.tick = 0;
   const b = sim.bullets[0], life = obs.rules.bulletLifeTicks - b.age;
@@ -328,7 +330,7 @@ function dangerField(obs, memory, ticks, ammo) {
   function addVolley(enemy, axis, delay, confidence) {
     if (delay > ticks) return;
     const origin = hullPoint(obs, enemy, enemy.vx * delay / rules.hz, enemy.vy * delay / rules.hz);
-    const offsets = enemy.shotsPerFire === 3 ? [0, -rules.volleySpread, rules.volleySpread] : [0];
+    const offsets = enemy.shotsPerFire === 3 ? [0, -enemy.volleySpread, enemy.volleySpread] : [0];
     const reach = rules.muzzleDistance + (ticks - delay + 1) * rules.bulletSpeed / rules.hz;
     for (const offset of offsets) {
       const dx = Math.cos(axis + offset), dy = Math.sin(axis + offset);
@@ -364,7 +366,7 @@ function dangerField(obs, memory, ticks, ammo) {
 }
 
 function risk(obs, field, plan, anchor) {
-  const sim = forkGame({ ...obs, bullets: [], controlPoint: null });
+  const sim = forkGame({ ...obs, bullets: [] });
   const tank = sim.tanks[obs.self.id], inputs = [];
   for (const other of sim.tanks) {
     if (distance(tank, other) > 120) other.alive = false;
@@ -379,8 +381,8 @@ function risk(obs, field, plan, anchor) {
     if (t === 3 * obs.rules.decisionTicks + 1) inputs.fill(IDLE);
     inputs[tank.id] = inputAt(plan, t - 1);
     step(sim, inputs);
-    if (anchor && t <= obs.rules.captureTicks - anchor.heldTicks && distance(tank, anchor) > obs.rules.controlRadius) {
-      abandoned = 3 + 6 * anchor.heldTicks / obs.rules.captureTicks;
+    if (anchor && t <= anchor.targetTicks - anchor.heldTicks && distance(tank, anchor) > anchor.radius) {
+      abandoned = 3 + 6 * anchor.heldTicks / anchor.targetTicks;
     }
     if (t % 2) continue;
     let instant = 0;
@@ -434,7 +436,7 @@ function clearToFire(obs, shot, plan, active) {
   if (!shot || !hasAmmo(self, active, rules) || self.cooldown > rules.decisionTicks) return false;
   const burst = self.shotsPerFire ?? 1;
   if (shot.covered && shot.length > 110 && active.length + 2 * burst > (self.maxShots ?? rules.maxShots)) return false;
-  const spread = burst === 3 ? rules.volleySpread : 0;
+  const spread = self.volleySpread;
   const launch = Math.max(1, self.cooldown);
   const command = commandAt(plan, 0);
   const angle = self.angle + command.turn * rules.turnSpeed * launch / rules.hz;
@@ -454,7 +456,7 @@ function clearToFire(obs, shot, plan, active) {
     if (t + 1 === launch) {
       const fired = sim.events.find(e => e.type === 'fire' && e.owner === self.id);
       if (!fired || active.length + (fired.count ?? 1) > (tank.maxShots ?? rules.maxShots)) return false;
-      const actualSpread = fired.count === 3 ? rules.volleySpread : 0;
+      const actualSpread = fired.count === 3 ? tank.volleySpread : 0;
       if (actualSpread) safetyTicks = rules.hz;
       const axis = bearing(tank, fired);
       checked = lanes.some(a => volleyError(axis, bearing(tank, a.point), actualSpread) <= a.tolerance
@@ -466,7 +468,7 @@ function clearToFire(obs, shot, plan, active) {
 }
 
 function settle(obs, memory) {
-  const until = obs.settling?.until ?? obs.tick + obs.rules.settleTicks;
+  const until = obs.settling ?? obs.tick + obs.rules.settleTicks;
   if (memory.escape?.until === until) return commandAt(memory.escape.plan, obs.tick - memory.escape.start);
   const wait = maneuver(0);
   if (!obs.bullets.length) return commandAt(wait, 0);

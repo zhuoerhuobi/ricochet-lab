@@ -1,7 +1,8 @@
-import { canSee, clamp, evade, face, incoming, pursue } from 'ricochet-lab/bot';
+import { canSee, clamp, evade, face, incoming, primaryControlZone, pursue } from '@ricochet/engine/sdk';
 
 export default function decide(obs, memory) {
-  const { self, enemy, tick, rules, controlPoint } = obs;
+  const { self, enemy, tick, rules } = obs;
+  const controlPoint = primaryControlZone(obs);
   if (tick < memory.nextLook) return { ...memory.drive, fire: false };
   memory.nextLook = tick + 8;
   const danger = incoming(obs);
@@ -16,7 +17,7 @@ export default function decide(obs, memory) {
     drive = { turn: aim.turn, move: clamp((gap - 58) / 45, -0.7, 1) * Math.cos(aim.difference) };
     fire = gap < 230 && Math.abs(aim.difference) < 0.09 && tick >= (memory.nextShot ?? 0);
   } else if (controlPoint && self.level <= controlPoint.level) {
-    drive = Math.hypot(self.x - controlPoint.x, self.y - controlPoint.y) <= rules.controlRadius
+    drive = Math.hypot(self.x - controlPoint.x, self.y - controlPoint.y) <= controlPoint.radius
       ? { move: 0, turn: 0 } : pursue({ ...obs, enemy: controlPoint }, memory);
   } else drive = pursue(obs, memory);
   memory.drive = { move: drive.move, turn: drive.turn };

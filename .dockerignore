@@ -1,0 +1,8 @@
+**/node_modules
+arena-data
+runs
+.git
+packages/*/dist
+**/*.tsbuildinfo
+**/coverage
+.DS_Store

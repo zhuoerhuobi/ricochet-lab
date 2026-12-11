@@ -1,4 +1,4 @@
-import { canSee, clamp, face, pursue } from './navigation.mjs';
+import { canSee, clamp, face, pursue } from '@ricochet/engine/sdk';
 
 export const name = 'Ember';
 

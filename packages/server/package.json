@@ -1,0 +1,22 @@
+{
+  "name": "@ricochet/server",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "exports": {
+    ".": { "types": "./dist/app.d.ts", "import": "./dist/app.js" },
+    "./cli-keys": { "types": "./dist/cli-keys.d.ts", "import": "./dist/cli-keys.js" }
+  },
+  "scripts": { "build": "tsc -b", "issue-cli-key": "node dist/scripts/issue-cli-key.js" },
+  "dependencies": {
+    "@ricochet/shared": "2.0.0",
+    "@ricochet/engine": "2.0.0",
+    "@ricochet/runtime": "2.0.0",
+    "@fastify/static": "^11.0.0",
+    "@fastify/websocket": "^11.0.0",
+    "fastify": "^5.0.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": { "@types/ws": "^8.5.0", "ws": "^8.18.0" }
+}

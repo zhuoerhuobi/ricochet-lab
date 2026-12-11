@@ -1,5 +1,4 @@
-import { canSee, clamp, evade, face, incoming, pursue } from './navigation.mjs';
-import { wallHit } from '../engine/geometry.mjs';
+import { canSee, clamp, evade, face, incoming, pursue, wallHit } from '@ricochet/engine/sdk';
 
 export const name = 'Vector';
 

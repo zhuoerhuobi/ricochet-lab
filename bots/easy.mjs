@@ -1,4 +1,4 @@
-import { canSee, clamp, face, pursue } from 'ricochet-lab/bot';
+import { canSee, clamp, face, pursue } from '@ricochet/engine/sdk';
 
 export default function decide(obs, memory) {
   const { enemy, self, tick } = obs;

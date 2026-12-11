@@ -1,27 +1,34 @@
 {
   "name": "ricochet-lab",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "折线竞技场 · 可复现的迷宫坦克脚本对战",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
-  "exports": {
-    "./bot": "./bots/sdk.mjs",
-    "./baselines/ember": "./bots/ember.mjs",
-    "./baselines/vector": "./bots/vector.mjs"
-  },
+  "workspaces": ["packages/*"],
+  "exports": { "./bot": "./packages/engine/dist/sdk.js" },
+  "overrides": { "vitest": { "vite": "^6.4.1" } },
   "scripts": {
-    "battle": "node cli/battle.mjs",
-    "tank": "node cli/tank.mjs",
-    "start": "node cli/serve.mjs",
-    "arena": "node skills/ricochet-arena/scripts/arena.mjs"
+    "arena": "node skills/ricochet-arena/scripts/arena.mjs",
+    "cli-key": "node packages/server/dist/scripts/issue-cli-key.js",
+    "start": "node packages/server/dist/index.js",
+    "predev:server": "tsc -b packages/runtime",
+    "dev:server": "tsx watch packages/server/src/index.ts",
+    "predev": "tsc -b packages/runtime",
+    "dev": "node packages/web/dev.mjs",
+    "predev:web": "tsc -b packages/engine",
+    "dev:web": "npm run dev --workspace @ricochet/web --",
+    "build": "tsc -b && npm run build --workspace @ricochet/web",
+    "typecheck": "tsc -b",
+    "pretest": "tsc -b packages/server",
+    "test": "vitest run"
   },
-  "dependencies": {
-    "acorn": "8.19.0",
-    "acorn-walk": "8.3.5",
-    "qrcode-generator": "2.0.4",
-    "quickjs-emscripten": "0.32.0"
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.0"
   }
 }

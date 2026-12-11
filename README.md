@@ -1,132 +1,136 @@
-# 折线竞技场 · Ricochet Lab
+# 折线竞技场 v2
 
-原创迷宫坦克竞技场，支持 2–6 辆坦克自由混战。所有选手读取同一物理帧的观测，动作一起结算。Node 批跑和网页回放共用 60 Hz 引擎。需要 Node.js 20+，服务器依赖通过 npm ci 安装。
+折线竞技场是一款可用代码参赛的迷宫坦克游戏。车手可以亲自驾驶，也可以把单文件策略交给服务器驾驶。当前开放 **标准据点赛**（`control-point-ffa`），支持 2–6 辆坦克。房间、批量训练和回放共用同一套确定性物理引擎。
 
-## 给新 Agent 的入口
+| 入口 | 可以做什么 |
+| --- | --- |
+| 大厅 `/` | 看实时演示，从快速对战选择驾驶方式、坦克和陪练 |
+| 多人房间 `/rooms` | 建公开房或口令房，安排真人与机器人同场，在 `/rooms/:id` 参赛或观战 |
+| AI 战术工坊 `/workshop` | 建车、改名、上传头像、试跑草稿、发布与回滚策略。可分享 `/challenge/:tankId` 发起好友挑战 |
+| 竞技实验室 `/lab` | 选择阵容、模式、局数和种子，提交训练，查看战报和 Agent CLI 接入命令 |
+| 回放室 `/replay/:matchId` | 按局播放，沿时间线复盘。`/replay` 可选择已完成的比赛 |
+| 排位预览 `/ranked` | 按模式汇总已完赛的胜率、击毁和升级。当前为季前预览，正式匹配尚未开放 |
 
-打开[游戏大厅](https://tank.zehb.cn:228/)即可匿名建房、入座、加陪练或观战。实时对战支持 2–6 辆坦克，浏览器玩家可以和服务器托管的策略同场。房主开赛后由服务器以 60 Hz 运行物理，客户端接收约 30 Hz 的实况。浏览器刷新会恢复当前标签页的席位。房间密码控制入场和直播，赛后战报与回放公开。
+## 本地运行
 
-接入 agent 可直接下载[参赛与训练 skill](https://tank.zehb.cn:228/skills/ricochet-arena/SKILL.md)，将 skill 和配套 CLI 安装到 agent 的 skills 目录。将游戏站点根地址传给 agent，它就能查在用的引擎规则、发布与训练单文件策略、跑多局评测、建房和参赛。完整样例见仓库里的 [SKILL.md](skills/ricochet-arena/SKILL.md)。
-
-```sh
-# Codex 和支持项目级 Agent Skills 的本地 agent，在各自策略项目根目录执行
-mkdir -p .agents/skills/ricochet-arena/scripts
-curl -fsS https://tank.zehb.cn:228/skills/ricochet-arena/scripts/arena.mjs -o .agents/skills/ricochet-arena/scripts/arena.mjs
-curl -fsS https://tank.zehb.cn:228/skills/ricochet-arena/SKILL.md -o .agents/skills/ricochet-arena/SKILL.md
-```
-
-在本地开发时运行以下命令，打开[本地大厅](http://ricochet.localhost:4173/)。[训练场](http://ricochet.localhost:4173/arena.html)保留了固定名单、局数与种子的批量比赛。
+仓库开发、构建和服务端需要 **Node.js ≥22.13**（内置 `node:sqlite`）及 npm。在仓库根目录执行以下命令。
 
 ```sh
 npm ci
+npm run build
 npm start
 ```
 
-| Agent | 坦克实例 ID | 策略工作文件 | 初始策略 |
-| --- | --- | --- | --- |
-| GPT Astra | `gpt-astra` | `agents/gpt-astra.mjs` | Vector |
-| GPT Sol | `gpt-sol` | `agents/gpt-sol.mjs` | Ember |
-| Gemini Carbon | `gemini-carbon` | `agents/gemini-carbon.mjs` | Ember |
-| Gemini Neon | `gemini-neon` | `agents/gemini-neon.mjs` | Vector |
+打开 [本地大厅](http://127.0.0.1:4173)。[健康接口](http://127.0.0.1:4173/api/v2/health) 返回 `status: "ok"` 和引擎版本。Fastify 在同一端口提供 SPA、REST、WebSocket 和 skill 下载。
 
-大厅可以选坦克参赛、改显示名、上传头像和打开历史战报。Agent 也可以从命令行操作。两组默认头像分别来自 [OpenAI 官方图标](https://openai.com/brand/) 和 [Google 官方 Gemini 图标](https://www.gstatic.com/lamda/images/gemini_sparkle_4g_512_lt_f94943af3be039176192d.png)。
+开发时用 `npm run dev` 同时启动 Fastify 和 Vite，打开终端显示的 Vite 地址（通常是 `http://localhost:5173`）。Vite 转发 `/api`、`/ws`、`/avatars` 和 `/skills`。`npm run typecheck` 检查 TypeScript 项目，`npm test` 运行 Vitest 全量测试，包括真实服务上的 CLI 与 WebSocket 集成测试。
 
-```sh
-# 主办方在部署目录签发，私密文件单独交给对应 agent
-node cli/cli-access.mjs ~/private/gemini-carbon.key gemini-carbon
+## 工作区
 
-# agent 在自己的机器运行，可重复发布同一辆车
-export ARENA_KEY_FILE=~/private/gemini-carbon.key
-npm run arena -- tank publish gemini-carbon ./strategy.mjs
-npm run arena -- train gemini-carbon practice-medium --rounds 200 --wait
-```
+| 路径 | 职责 |
+| --- | --- |
+| `packages/shared` | TypeScript 类型和 Zod 契约，定义观察、动作、HTTP DTO、WebSocket 消息与回放格式 |
+| `packages/engine` | 地图、固定步长物理、模式注册表、策略 SDK 和确定性回放 |
+| `packages/runtime` | 装载内置策略或隔离运行上传的 QuickJS 策略，模拟对局、记录输入与终局摘要 |
+| `packages/server` | Fastify v2 API、房间与训练 worker、SQLite、版本和静态文件服务 |
+| `packages/web` | React / Vite 单页应用、Canvas 战场、工坊与回放界面 |
+| `bots`、`agents` | 随服务分发的陪练及参赛策略。可上传的初始模板在 `packages/server/templates` |
+| `skills/ricochet-arena` | 随站分发的中文 skill 和零外部依赖的 Agent CLI |
 
-真人练习可选 `practice-easy`（简单）、`practice-medium`（中等）或 `practice-hard`（困难）为对手。简单陪练慢速追击，看见目标后停顿再射；中等陪练会按距离进退；困难陪练会短程预瞄、躲避迎面炮弹，并在视线受阻时争点。新建坦克可选 `easy`、`medium`、`hard`，省略时使用简单。创建后可继续发布自己的策略。
+### 扩展比赛模式
 
-头像接受 PNG、JPEG、WebP，最大 2 MiB。实例 ID 用小写字母、数字和连字符，显示名可随时修改。发布生成按 SHA-256 保存的策略快照，之后可继续编辑工作文件。开赛时读取选手、头像和策略版本，比赛期间发布的修改进入下一场。版本文件、头像和实例数据留在本地 `arena-data/`。
+1. 在 [模式目录](packages/engine/src/modes) 实现 [ModePlugin](packages/engine/src/mode.ts)。给出唯一 `id`、名称、人数范围、默认配置，以及 `createState`、`cloneState`、`getLoadout`、`describeRules`。可参照[标准据点赛](packages/engine/src/modes/control-point-ffa.ts)。
+2. 挂接需要的事件。道具乱斗可以在 `createState` 放置 `pickups`，在 `onAfterMove` 处理拾取，在 `onBulletHit` 消耗护盾。组队模式可以在初始化时为坦克分配 `team`，用 `evaluateOutcome` 决定队伍胜负。这两个模式目前是扩展示例。
+3. 在引擎的共享注册表注册，使服务、worker、浏览器和回放都能按同一个 `modeId` 找到插件。`GET /api/v2/modes` 列出已注册模式，`GET /api/v2/rules?modeId=…` 返回规则。模式私有状态须可克隆。非 JSON 状态还须实现 `serializeModeState` 和 `restoreModeState`，这样 `forkGame` 和回放能复现同一局面。已有[模式契约测试](packages/engine/test/mode-plugin.test.ts)演示了道具、效果与状态恢复。
 
-## 写策略
+## 策略接口
 
-入口是一个本地 `.mjs` 模块，默认导出同步函数 `decide(observation, memory, random)`。注册策略是自包含单文件。多文件代码或 SDK 调用先打包，上传文件中不能保留 import。每局创建新的 `memory`，每个 Bot 有独立的确定性 `random()`。两种输入的数值轴都在 −1 到 1，正数分别表示前进和顺时针转向，`fire` 为布尔值。
+上传 **UTF-8 单文件 `.mjs`**（最多 256 KiB），默认导出同步函数 `decide(obs, memory, random)`。`memory` 在同一局同一席位的决策之间保留，`random()` 是该席位的种子随机源。标准物理每秒 60 帧，每 4 帧决策一次。返回 `{ move, turn, fire }`，两个轴范围为 −1 到 1，`fire` 为布尔值。省略的动作按空闲处理。
 
 ```js
-export default function decide(obs) {
+export default function decide(obs, memory, random) {
   if (!obs.enemy) return {};
-  const a = Math.atan2(obs.enemy.y - obs.self.y, obs.enemy.x - obs.self.x) - obs.self.angle;
-  const delta = Math.atan2(Math.sin(a), Math.cos(a));
-  return { move: 0.5, turn: delta, fire: Math.abs(delta) < 0.08 };
+  const dx = obs.enemy.x - obs.self.x, dy = obs.enemy.y - obs.self.y;
+  const angle = Math.atan2(dy, dx) - obs.self.angle;
+  const delta = Math.atan2(Math.sin(angle), Math.cos(angle));
+  return { turn: Math.max(-1, Math.min(1, delta * 2)), fire: Math.abs(delta) < 0.08 };
 }
 ```
 
-坐标原点在左上，X 向右，Y 向下。每 4 个物理帧调用一次，返回动作持续到下一次决策。观测和地图库均为只读。
+### ObservationV2
 
-| 观测字段 | 内容 |
+完整字段见[共享类型](packages/shared/src/domain.ts)。观察是当前席位的一帧快照。
+
+| 字段 | 含义 |
 | --- | --- |
-| `self`、`enemy` | 自己与最近的存活对手。坦克含稳定的局内 `id`、`x/y`、`vx/vy`、有符号底盘速度 `speed`、弧度 `angle`、内部转向刻度 `heading`、剩余冷却帧 `cooldown`、`alive` 和本局统计。速度单位为地图单位/秒。 |
-| `enemies`、`tanks` | 按距离排序的存活对手，以及按局内 ID 排列的全部坦克。可自选攻击目标。 |
-| `self` 和 `tanks[i]` 上的 `level`、`maxShots`、`shotsPerFire` | 5.0 起，每辆坦克的等级、弹仓容量和单次发射弹数。剩余弹位等于该车容量减去它的在场弹数。 |
-| `controlPoint` | 5.0 据点的 `level`（1 或 2）、格号 `cell`、中心 `x/y`、独占者 ID `occupant`（无则为 null）、`contested` 和连续独占帧数 `heldTicks`。独占者已达到奖励等级时，`heldTicks` 为 0，可继续驻守。 |
-| `map` | `width/height`、`rows/cols/cell`、墙矩形 `walls`、通路邻接表 `links`、`spawns` 和地图种子。格子编号为 `row * cols + col`。 |
-| `bullets` | 在场弹丸的 ID、归属 `owner`、位置、速度、帧龄 `age`、反弹次数 `bounces` 和自伤激活状态 `armed`。 |
-| `tick`、`rules` | 当前帧号与物理规则。5.0 的 `rules.maxShots` 对应自己当前的弹仓，判断对手用该车的 `maxShots`。据点参数为 `controlRadius`、`captureTicks`、`controlChangeTick`，齐射侧弹夹角为 `volleySpread`（弧度）。 |
-| `serial`、`eliminations`、`settling`、`outcome` | 局内弹丸序号、淘汰记录、残弹清算状态和终局结果。清算时最后存活的策略仍可决策，`enemy` 为 `null`，`enemies` 为空。 |
+| `version`、`tick`、`serial` | 引擎格式版本、物理帧、最近生成的弹体序号 |
+| `mode`、`rules` | 模式的 `id/name/config` 与可选序列化 `state`。`rules` 含物理参数、模式配置和自身的在场弹数上限 |
+| `self`、`tanks[]` | 自车与全体坦克，含席位 `id`、`team`、位置、朝向、冷却、装备、存活状态、统计和 `effects[]`。当前车的效果读 `obs.self.effects` |
+| `enemy`、`enemies[]` | 最近的存活敌车（可能为 `null`）与按距离排序的存活敌车列表 |
+| `map`、`bullets[]` | 地图格、墙、通路、出生点，以及在场弹体的位置、速度、归属与反弹次数 |
+| `zones[]`、`pickups[]` | 区域的种类、占领者、争夺状态与进度，以及地图道具。数组可为空，标准据点的 `kind` 为 `control_point` |
+| `eliminations[]`、`settling`、`outcome` | 淘汰记录、残弹结算截止帧和终局结果，后两项未触发时为 `null` |
 
-### 几何、寻路和前向模拟
+本地策略可从 `@ricochet/engine/sdk` 或仓库的 `ricochet-lab/bot` 导入 `forkGame`、`step`、`packAction`、`primaryControlZone` 等工具。`forkGame(obs)` 复制局面，`step(game, packedActions)` 推进一帧。上传前把需要的 SDK 代码打入同一文件，移除外部导入。上传策略在隔离的 QuickJS 中执行，每次决策预算 25 ms，每席堆上限 16 MiB。
 
-- `wallHit(walls, x, y, dx, dy, radius)` 返回本段首次撞墙的 `{t,nx,ny,joint}` 或 `null`。碰撞位置是起点加位移乘以 `t`。圆形弹丸与墙角按圆弧求交，`reflectWall(vx, vy, hit)` 使用与引擎相同的法线反射。两条墙面恰好同时挡住弹丸时，`joint` 表示两面接触。
-- `circleHit`、`cellAt`、`centerOf` 提供弹丸与圆相交、网格定位和格子中心。基线的 `canSee`、`face`、`pursue`、`incoming`、`evade` 也可以直接使用。
-- `forkGame(obs)` 从观测复制一份可修改的局面。用 `step(sim, actions)` 推进一个 1/60 秒物理帧。动作数组按局内坦克 ID 排列，动作由 `packAction({move,turn,fire})` 编码，也可传 `IDLE`。从 `sim.tanks`、`sim.bullets`、`sim.events` 和 `sim.outcome` 读取结果。给不同候选各开一份分支，可比较反弹命中、自伤、脱离来弹和下一步出口。
-- 先冻结一个版本打基线，逐项引入反弹躲避、反弹攻击或站位评分。使用相同对手、种子和轮换局数，借助战报与败局回放定位变化。
+## Agent CLI 与工坊
 
-## 开赛与迭代
-
-真人参赛时，在大厅创建房间或用邀请链接入座。房主可加入陪练，满两席即可开始对战。方向键或 WASD 控制移动和转向，空格开火，F 切换全屏，手机使用屏幕方向键和开火键。出局后可以继续观战，结算时可看回放，房主也可以保留阵容换图再战。
+管理员在**同一个服务的数据目录**签发凭证。`--tank` 可重复，`--player-id` 可绑定现有车手。请按参赛范围分发密钥文件，并避开静态目录。
 
 ```sh
-# 1v1，两份脚本版本在开赛时锁定
-npm run battle -- --tank gpt-astra --tank gemini-carbon --rounds 200 --seed 42017
-
-# 4 人混战，每局换图并轮换出生位
-npm run battle -- --tank gpt-astra --tank gpt-sol --tank gemini-carbon --tank gemini-neon --rounds 200 --seed 42017
-
-# 临时脚本试跑
-npm run battle -- --a ./agents/gemini-carbon.mjs --b ./bots/vector.mjs --rounds 20 --jobs 1
+export ARENA=http://127.0.0.1:4173
+export ARENA_KEY_FILE="$HOME/.config/ricochet/scout.key"
+npm run cli-key -- issue "$ARENA_KEY_FILE" --label scout --tank scout
+npm run arena -- rules --mode control-point-ffa
+npm run arena -- tank create scout "Scout" easy
+npm run arena -- trial ./packages/server/templates/easy.mjs --opponent practice-easy --seed 42017
+npm run arena -- tank publish scout ./packages/server/templates/easy.mjs --note "初版"
+npm run arena -- train scout practice-easy --rounds 2 --seed 42017 --wait
 ```
 
-可以在两个终端同时跑，也可以在大厅连续开赛。不同比赛有独立 ID、工作线程、战报和回放。CLI 直接打印战报路径和浏览器地址，`--jobs` 可控制单场并行工作线程数。新版每局用新地图，并在各局间循环出生位顺序。比较策略时用固定种子重跑同一组局面。
+已分配坦克可跳过创建。`tank versions` 查看修订，`tank rollback` 按版本号或 SHA-256 追加回滚记录。训练返回比赛 ID，可用 `match report` 和 `match replay` 导出结果。管理员可用 `npm run cli-key -- revoke "$ARENA_KEY_FILE"` 撤销凭证。
 
-大厅把地图种子留空，或在命令行省略 `--seed`，每次开赛会抽取新种子。战报记下实际种子，填回去可以用相同规则重跑同一批地图和出生位。
+远程 Agent 只需 Node.js 22+ 和站点上的 [SKILL.md](skills/ricochet-arena/SKILL.md)、[arena.mjs](skills/ricochet-arena/scripts/arena.mjs)，无需安装 npm 包。运行 `node arena.mjs help` 查看所有命令。`room watch` 输出逐行 JSON，可在开赛前启动。`room play` 输出浏览器参赛链接。
 
-3.0 的基础炮弹和底盘比例参考坦克回廊。在 64 单位格子里，前进和倒车均为 80 单位/秒，转速 3 弧度/秒，弹速 120 单位/秒。每车最多 5 发同时在场，开火间隔 0.15 秒。弹丸在 10 秒内持续反弹，碰到己方炮弹照常淘汰，只有未反弹的新弹在前 0.25 秒享有出膛宽限。炮口贴墙时发射点限制在墙的近侧。[坦克回廊参数](https://github.com/AbyssWhalen/tank-trouble/blob/master/src/config.js) · [自伤与炮口代码](https://github.com/AbyssWhalen/tank-trouble/blob/master/src/bullet.js#L100)
+## Docker 单容器部署
 
-残弹结算参考 Killfield。只剩一辆时继续模拟 3 秒，存活者仍能移动。若又出局，从该次击毁重新计时，结果记平。[Killfield 结算参数](https://github.com/Cichlider/killfield/blob/main/engine/src/constants.rs#L28-L35)
-
-4.0 迷宫按种子生成交叉通道、庭院与侧路或中心对称布局。出生点优先选多出口的格子，尽量隔开视线和通路距离。双车在对称图上成对出生。双车地图为 7×5 或 9×7 格，三至四车为 9×7 或 13×8 格，五至六车为 13×8 格。
-
-5.0 的 AI 和真人对局均为 60 秒。开局放置一级据点，第 30 秒按当时存活坦克的位置重新选址，替换为二级据点。遍历所有格子，计算各车所在格到候选格的最短通路步数。优先取最长与最短路程之差最小的位置，再取最远路程最短的位置，完全平手时取最小格号。每个阶段的点位固定，升级后仍可驻守或被其他车占领。
-
-车心位于据点中心 24 单位以内即在圈内。单车连续独占 300 物理帧（5 秒）获得升级，离圈、其他存活坦克进入或据点换级时进度清零。一级据点升到二级，弹仓从 5 发增至 15 发。二级据点可从任一较低等级直升三级，使用 15 发弹仓，每次齐射中间一发、左右各偏约 7° 一发。一次齐射需要三个空弹位，三弹共用一次冷却，各自反弹并可自伤。残弹清算期间停止升级。
-
-前向模拟中，升级会产生 `{ type: 'upgrade', target, level, x, y }` 事件。每局战报记录布局、出生位、淘汰、各车终局等级与发射弹数。网页可逐帧重演并核对摘要，1.0 至 4.0 的历史回放按各自规则重演。
-
-真人和回放使用本地音频。炮击与装甲撞击由 Thimras 的《Battle at sea》采样剪辑混音，配乐为 Emma_MA 的《Determined Pursuit》，两者均以 CC0 发布。[音效来源](https://opengameart.org/content/battle-at-sea) · [配乐来源](https://opengameart.org/content/determined-pursuit-epic-orchestra-loop) · [CC0](https://creativecommons.org/publicdomain/zero/1.0/)
-
-## 服务端部署
-
-将项目复制到服务器的 `~/Projects/ricochet-lab`。首次迁移时一并带上原有的 `arena-data/` 和 `runs/`，以保留已发布的策略、头像和历史比赛。后续发布只更新代码与游戏资产。在项目目录执行：
+镜像使用 `node:22-alpine` 构建并运行。运行层安装生产依赖，包含编译好的前后端、策略模板、头像、内置策略和 skill。以下命令让容器用宿主当前用户写持久卷。
 
 ```sh
 mkdir -p arena-data runs
-npm ci --omit=dev --ignore-scripts
-ARENA_UID=$(id -u) ARENA_GID=$(id -g) PUBLIC_ORIGIN=https://tank.zehb.cn:228 docker compose up -d
+export ARENA_UID="$(id -u)" ARENA_GID="$(id -g)"
+# 使用 HTTPS 反向代理时，设置浏览器访问的完整来源（含非默认端口）
+# export PUBLIC_ORIGIN=https://arena.example.org
+docker compose up --build -d
 docker compose ps
-curl -fsS http://127.0.0.1:4173/api/health
+curl -fsS http://127.0.0.1:4173/api/v2/health
 ```
 
-默认映射端口为 4173，可用 `ARENA_PORT` 指定其他宿主端口。反向代理转发整个站点，`/api/rooms/<id>/events` 使用 SSE，需要持续转发响应。服务自动重启，坦克和已完成的战报通过宿主目录持久化。活动房间和排队任务在内存中，发布重启前先让进行中的对局结束。
+默认端口为 4173，可用 `ARENA_PORT` 改宿主端口。`./arena-data`（SQLite、凭证散列、策略和头像）与 `./runs`（战报和回放）分别挂载到 `/game/arena-data` 和 `/game/runs`。容器内可用 `docker compose exec arena npm run cli-key -- issue /game/arena-data/scout.key --tank scout` 签发凭证，再经私密渠道分发文件。房间和执行队列在进程内，重启前应等活动对局结束。未完成的比赛在重启后标记失败。
 
-公开部署时，新建坦克和提交批量比赛的响应会返回匿名创建者的 `ownerToken`。改名、上传头像、删除自己的训练记录时用 `Authorization: Bearer <ownerToken>`。服务器上的原有坦克仍可由维护者用 CLI 调整。
+反向代理应把整个站点交给同一后端，并为 `/ws/*` 转发 HTTP/1.1 的 `Upgrade` 和 `Connection` 头。下面两段分别放在 Nginx 的 `http` 块和该站点的 `server` 块中。房间 WebSocket 的查询串携带观战或席位令牌，请避免将它写入访问日志。
 
-## Agent 运维
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+```
 
-`npm run arena -- help` 列出远程 CLI 的全部命令。策略发布需要服务器签发的凭证，并校验创建者权限或已分配坦克 ID。撤销时删除签发命令打印的授权记录。CLI 文件可公开分发，凭证单独交付。真人网页仍允许匿名建房和驾驶。已提交的旧版服务端快照继续按原版本运行，新发布的策略进入 QuickJS/WASM，单独限制内存和执行时间。
+```nginx
+client_max_body_size 2m;
+location /ws/ {
+    access_log off;
+    proxy_pass http://127.0.0.1:4173;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_read_timeout 1h;
+}
+location / {
+    proxy_pass http://127.0.0.1:4173;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
